@@ -83,3 +83,10 @@
 - اجرانشده: `password-change.spec.ts` (نیازمند مدیر تازه با MustChangePassword) و `real-book-archive-safety.spec.ts` (نیازمند fixture حجیم واقعی) در این پاس اجرا نشدند.
 - commit: انجام نشد (طبق دستور).
 - گام بعد: A03 (ADM-030..034).
+
+
+## 2026-12-16 — A03 آغاز — ADM-030 و انتشار روی main
+
+- commit `355a10b` («Complete admin phases A00-A02…») روی `main` قرار گرفت و به `origin/main` push شد (`3785695..355a10b`).
+- ADM-030 VERIFIED: ماتریس هدف مجوزها در `ACCESS.md` بخش ۵ و `evidence/ADM-030.md`.
+- گام بعد: ADM-031 (اعمال کنترل‌ها، خودارتقایی/آخرین مدیر، seed مجوزهای جدید).
