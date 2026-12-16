@@ -26,6 +26,34 @@ public class AppDbContext : DbContext, IApplicationDbContext
         _dateTime = dateTime;
     }
 
+    /// <summary>کلید قفل advisory ثابت برای محافظت هم‌زمانی از آخرین مدیر مؤثر.</summary>
+    public const long AdminGuardLockKey = 727274001;
+
+    /// <inheritdoc />
+    public async Task<T> ExecuteSerializedAdminMutationAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken = default)
+    {
+        if (!Database.IsRelational())
+        {
+            return await action();
+        }
+
+        await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+        await Database.ExecuteSqlRawAsync($"SELECT pg_advisory_xact_lock({AdminGuardLockKey})", cancellationToken);
+        var result = await action();
+        await transaction.CommitAsync(cancellationToken);
+        return result;
+    }
+
+    /// <inheritdoc />
+    public async Task ExecuteSerializedAdminMutationAsync(Func<Task> action, CancellationToken cancellationToken = default)
+    {
+        await ExecuteSerializedAdminMutationAsync(async () =>
+        {
+            await action();
+            return true;
+        }, cancellationToken);
+    }
+
     /// <inheritdoc />
     public DbSet<User> Users => Set<User>();
 

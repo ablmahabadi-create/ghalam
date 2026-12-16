@@ -23,4 +23,14 @@ public interface IApplicationDbContext
     DbSet<Suggestion> Suggestions { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// اجرای یک تغییر مدیریتی حساس در تراکنش با قفل advisory ثابت (روی پایگاه رابطه‌ای)
+    /// تا دو درخواست هم‌زمان نتوانند محافظت از آخرین مدیر مؤثر را دور بزنند.
+    /// در پایگاه غیررابطه‌ای (InMemory) فقط عمل را اجرا می‌کند.
+    /// </summary>
+    Task<T> ExecuteSerializedAdminMutationAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken = default);
+
+    /// <summary>نسخهٔ بدون خروجی <see cref="ExecuteSerializedAdminMutationAsync{T}"/>.</summary>
+    Task ExecuteSerializedAdminMutationAsync(Func<Task> action, CancellationToken cancellationToken = default);
 }

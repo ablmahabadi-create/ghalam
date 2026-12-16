@@ -29,6 +29,8 @@ public sealed class AdminService : IAdminService
     private readonly IValidator<ReplaceRolePermissionsRequest> _replaceRolePermissionsValidator;
     private readonly IValidator<CreateUserRequest> _createUserValidator;
     private readonly IValidator<ReplaceUserRolesRequest> _replaceUserRolesValidator;
+    private readonly ICurrentUserService? _currentUser;
+
 
     public AdminService(
         IApplicationDbContext db,
@@ -38,7 +40,8 @@ public sealed class AdminService : IAdminService
         IValidator<UpdateRoleRequest> updateRoleValidator,
         IValidator<ReplaceRolePermissionsRequest> replaceRolePermissionsValidator,
         IValidator<CreateUserRequest> createUserValidator,
-        IValidator<ReplaceUserRolesRequest> replaceUserRolesValidator)
+        IValidator<ReplaceUserRolesRequest> replaceUserRolesValidator,
+        ICurrentUserService? currentUser = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -48,6 +51,7 @@ public sealed class AdminService : IAdminService
         _replaceRolePermissionsValidator = replaceRolePermissionsValidator;
         _createUserValidator = createUserValidator;
         _replaceUserRolesValidator = replaceUserRolesValidator;
+        _currentUser = currentUser;
     }
 
     /// <inheritdoc />
@@ -149,23 +153,38 @@ public sealed class AdminService : IAdminService
     /// <inheritdoc />
     public async Task DeleteRoleAsync(Guid roleId, CancellationToken cancellationToken = default)
     {
-        var role = await _db.Roles
-            .Include(r => r.UserRoles)
-            .Include(r => r.RolePermissions)
-            .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
-
-        if (role is null)
+        await RunAdminGuardedAsync(async () =>
         {
-            throw new NotFoundException("نقش موردنظر یافت نشد.");
-        }
+            var role = await _db.Roles
+                .Include(r => r.UserRoles)
+                .Include(r => r.RolePermissions)
+                .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
 
-        if (role.IsSystemRole)
-        {
-            throw new ValidationException("نقش سیستمی قابل حذف نیست.");
-        }
+            if (role is null)
+            {
+                throw new NotFoundException("نقش موردنظر یافت نشد.");
+            }
 
-        _db.Roles.Remove(role);
-        await _db.SaveChangesAsync(cancellationToken);
+            if (role.IsSystemRole)
+            {
+                throw new ValidationException("نقش سیستمی قابل حذف نیست.");
+            }
+
+            if (role.UserRoles.Count > 0)
+            {
+                throw new ValidationException("نقشی که به کاربران اختصاص دارد قابل حذف نیست؛ ابتدا نقش کاربران را تغییر دهید.");
+            }
+
+            await EnsureEffectiveAdminRemainsAsync(
+                deactivatedUserId: null,
+                userOverride: null,
+                roleOverride: null,
+                deletedRoleId: role.Id,
+                cancellationToken);
+
+            _db.Roles.Remove(role);
+            await _db.SaveChangesAsync(cancellationToken);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -173,62 +192,75 @@ public sealed class AdminService : IAdminService
     {
         await _replaceRolePermissionsValidator.ValidateAndThrowAsync(request, cancellationToken);
 
-        var role = await _db.Roles
-            .Include(r => r.RolePermissions)
-                .ThenInclude(rp => rp.Permission)
-            .Include(r => r.RoleMenuItems)
-            .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
-
-        if (role is null)
+        return await RunAdminGuardedAsync(async () =>
         {
-            throw new NotFoundException("نقش موردنظر یافت نشد.");
-        }
+            var role = await _db.Roles
+                .Include(r => r.RolePermissions)
+                    .ThenInclude(rp => rp.Permission)
+                .Include(r => r.RoleMenuItems)
+                .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
 
-        if (role.IsSystemRole)
-        {
-            throw new ValidationException("مجوزهای نقش سیستمی قابل تغییر نیست.");
-        }
-
-        var requestedIds = request.PermissionIds.Distinct().ToList();
-        var validIds = await _db.Permissions
-            .Where(p => requestedIds.Contains(p.Id))
-            .Select(p => p.Id)
-            .ToListAsync(cancellationToken);
-
-        var missingIds = requestedIds.Except(validIds).ToList();
-        if (missingIds.Count > 0)
-        {
-            throw new ValidationException("برخی مجوزهای ارسالی در سامانه وجود ندارند.");
-        }
-
-        role.RolePermissions.Clear();
-        var now = _dateTime.UtcNow;
-        foreach (var permissionId in validIds)
-        {
-            role.RolePermissions.Add(new RolePermission
+            if (role is null)
             {
-                RoleId = role.Id,
-                PermissionId = permissionId,
-                GrantedAt = now
-            });
-        }
+                throw new NotFoundException("نقش موردنظر یافت نشد.");
+            }
 
-        await _db.SaveChangesAsync(cancellationToken);
+            if (role.IsSystemRole)
+            {
+                throw new ValidationException("مجوزهای نقش سیستمی قابل تغییر نیست.");
+            }
 
-        // پس از ذخیره، نقش را با گراف کامل مجوزها دوباره بارگذاری می‌کنیم؛
-        // موجودیت‌های RolePermission تازه‌افزوده، ناوبری «Permission» تهی دارند
-        // (شناسه‌ها با پروجکشن خوانده شده‌اند و در ChangeTracker قرار ندارند)،
-        // بنابراین نگاشت مستقیم باعث NullReferenceException می‌شد.
-        var reloaded = await _db.Roles
-            .AsNoTracking()
-            .Include(r => r.RolePermissions)
-                .ThenInclude(rp => rp.Permission)
-            .Include(r => r.RoleMenuItems)
-            .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
+            var requestedIds = request.PermissionIds.Distinct().ToList();
+            var validPermissions = await _db.Permissions
+                .Where(p => requestedIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.Key })
+                .ToListAsync(cancellationToken);
 
-        return reloaded is null
-            ? throw new NotFoundException("نقش موردنظر یافت نشد.")
-            : RoleDtoMapper.ToDto(reloaded);
+            var validIds = validPermissions.Select(p => p.Id).ToList();
+            var missingIds = requestedIds.Except(validIds).ToList();
+            if (missingIds.Count > 0)
+            {
+                throw new ValidationException("برخی مجوزهای ارسالی در سامانه وجود ندارند.");
+            }
+
+            var requestedKeys = validPermissions.Select(p => p.Key).ToList();
+            await EnsureActorCanGrantAsync(requestedKeys, cancellationToken);
+            await EnsureEffectiveAdminRemainsAsync(
+                deactivatedUserId: null,
+                userOverride: null,
+                roleOverride: (role.Id, requestedKeys),
+                deletedRoleId: null,
+                cancellationToken);
+
+            role.RolePermissions.Clear();
+            var now = _dateTime.UtcNow;
+            foreach (var permissionId in validIds)
+            {
+                role.RolePermissions.Add(new RolePermission
+                {
+                    RoleId = role.Id,
+                    PermissionId = permissionId,
+                    GrantedAt = now
+                });
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // پس از ذخیره، نقش را با گراف کامل مجوزها دوباره بارگذاری می‌کنیم؛
+            // موجودیت‌های RolePermission تازه‌افزوده، ناوبری «Permission» تهی دارند
+            // (شناسه‌ها با پروجکشن خوانده شده‌اند و در ChangeTracker قرار ندارند)،
+            // بنابراین نگاشت مستقیم باعث NullReferenceException می‌شد.
+            var reloaded = await _db.Roles
+                .AsNoTracking()
+                .Include(r => r.RolePermissions)
+                    .ThenInclude(rp => rp.Permission)
+                .Include(r => r.RoleMenuItems)
+                .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
+
+            return reloaded is null
+                ? throw new NotFoundException("نقش موردنظر یافت نشد.")
+                : RoleDtoMapper.ToDto(reloaded);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -262,6 +294,9 @@ public sealed class AdminService : IAdminService
         }
 
         var assignedRoles = await ResolveRolesAsync(request.RoleIds, cancellationToken);
+        await EnsureActorCanGrantAsync(
+            assignedRoles.SelectMany(r => r.RolePermissions.Select(rp => rp.Permission.Key)),
+            cancellationToken);
 
         // کاربر بدون نقشِ مشخص، به‌طور پیش‌فرض عضو پنل سایت می‌شود (نقش سیستمی Member).
         if (assignedRoles.Count == 0)
@@ -308,19 +343,37 @@ public sealed class AdminService : IAdminService
     /// <inheritdoc />
     public async Task<UserDto> UpdateUserStatusAsync(Guid userId, UpdateUserStatusRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await _db.Users
-            .IncludeIdentityGraph()
-            .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
-
-        if (user is null)
+        if (!request.IsActive && _currentUser?.UserId == userId)
         {
-            throw new NotFoundException("کاربر موردنظر یافت نشد.");
+            throw new ForbiddenAccessException();
         }
 
-        user.IsActive = request.IsActive;
-        await _db.SaveChangesAsync(cancellationToken);
+        return await RunAdminGuardedAsync(async () =>
+        {
+            var user = await _db.Users
+                .IncludeIdentityGraph()
+                .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
-        return MapUser(user);
+            if (user is null)
+            {
+                throw new NotFoundException("کاربر موردنظر یافت نشد.");
+            }
+
+            if (!request.IsActive)
+            {
+                await EnsureEffectiveAdminRemainsAsync(
+                    deactivatedUserId: userId,
+                    userOverride: null,
+                    roleOverride: null,
+                    deletedRoleId: null,
+                    cancellationToken);
+            }
+
+            user.IsActive = request.IsActive;
+            await _db.SaveChangesAsync(cancellationToken);
+
+            return MapUser(user);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -328,32 +381,51 @@ public sealed class AdminService : IAdminService
     {
         await _replaceUserRolesValidator.ValidateAndThrowAsync(request, cancellationToken);
 
-        var user = await _db.Users
-            .IncludeIdentityGraph()
-            .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
-
-        if (user is null)
+        if (_currentUser?.UserId == userId)
         {
-            throw new NotFoundException("کاربر موردنظر یافت نشد.");
+            throw new ForbiddenAccessException();
         }
 
-        var assignedRoles = await ResolveRolesAsync(request.RoleIds, cancellationToken);
-
-        user.UserRoles.Clear();
-        var now = _dateTime.UtcNow;
-        foreach (var role in assignedRoles)
+        return await RunAdminGuardedAsync(async () =>
         {
-            user.UserRoles.Add(new UserRole
+            var user = await _db.Users
+                .IncludeIdentityGraph()
+                .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+
+            if (user is null)
             {
-                UserId = user.Id,
-                RoleId = role.Id,
-                AssignedAt = now
-            });
-        }
+                throw new NotFoundException("کاربر موردنظر یافت نشد.");
+            }
 
-        await _db.SaveChangesAsync(cancellationToken);
+            var assignedRoles = await ResolveRolesAsync(request.RoleIds, cancellationToken);
+            var newPermissions = assignedRoles
+                .SelectMany(r => r.RolePermissions.Select(rp => rp.Permission.Key))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            await EnsureActorCanGrantAsync(newPermissions, cancellationToken);
+            await EnsureEffectiveAdminRemainsAsync(
+                deactivatedUserId: null,
+                userOverride: (userId, newPermissions),
+                roleOverride: null,
+                deletedRoleId: null,
+                cancellationToken);
 
-        return MapUserFromRoles(user, assignedRoles);
+            user.UserRoles.Clear();
+            var now = _dateTime.UtcNow;
+            foreach (var role in assignedRoles)
+            {
+                user.UserRoles.Add(new UserRole
+                {
+                    UserId = user.Id,
+                    RoleId = role.Id,
+                    AssignedAt = now
+                });
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            return MapUserFromRoles(user, assignedRoles);
+        }, cancellationToken);
     }
 
     private async Task<List<Role>> ResolveRolesAsync(IReadOnlyList<Guid>? roleIds, CancellationToken cancellationToken)
@@ -378,6 +450,113 @@ public sealed class AdminService : IAdminService
         }
 
         return roles;
+    }
+
+    private Task<T> RunAdminGuardedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken) =>
+        _db.ExecuteSerializedAdminMutationAsync(action, cancellationToken);
+
+    private Task RunAdminGuardedAsync(Func<Task> action, CancellationToken cancellationToken) =>
+        _db.ExecuteSerializedAdminMutationAsync(action, cancellationToken);
+
+    /// <summary>عامل نمی‌تواند مجوزی را اعطا کند که خودش در لحظه ندارد (جلوگیری از ارتقای سطح دسترسی).</summary>
+    private async Task EnsureActorCanGrantAsync(IEnumerable<string> requestedKeys, CancellationToken cancellationToken)
+    {
+        if (_currentUser?.UserId is not Guid actorId)
+        {
+            return;
+        }
+
+        var actorKeys = await _db.UserRoles
+            .AsNoTracking()
+            .Where(ur => ur.UserId == actorId)
+            .SelectMany(ur => ur.Role.RolePermissions.Select(rp => rp.Permission.Key))
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        var missing = requestedKeys
+            .Distinct(StringComparer.Ordinal)
+            .Where(key => !actorKeys.Contains(key, StringComparer.Ordinal))
+            .ToList();
+
+        if (missing.Count > 0)
+        {
+            throw new ForbiddenAccessException();
+        }
+    }
+
+    private static bool IsEffectiveAdmin(IEnumerable<string> permissionKeys)
+    {
+        var keys = permissionKeys as ISet<string> ?? permissionKeys.ToHashSet(StringComparer.Ordinal);
+        return keys.Contains(Permissions.AdminAccess)
+            && (keys.Contains(Permissions.UsersManage) || keys.Contains(Permissions.RolesManage));
+    }
+
+    /// <summary>
+    /// محافظت از آخرین مدیر مؤثر: اگر پیش از تغییر دست‌کم یک مدیر مؤثر فعال وجود داشته باشد،
+    /// نتیجهٔ تغییر نباید تعداد آن‌ها را به صفر برساند. مدیر مؤثر = کاربر فعال با Admin.Access
+    /// و دست‌کم یکی از Users.Manage یا Roles.Manage.
+    /// </summary>
+    private async Task EnsureEffectiveAdminRemainsAsync(
+        Guid? deactivatedUserId,
+        (Guid UserId, IReadOnlyCollection<string> Permissions)? userOverride,
+        (Guid RoleId, IReadOnlyCollection<string> Permissions)? roleOverride,
+        Guid? deletedRoleId,
+        CancellationToken cancellationToken)
+    {
+        var activeUsers = await _db.Users
+            .AsNoTracking()
+            .IncludeIdentityGraph()
+            .Where(u => u.IsActive)
+            .ToListAsync(cancellationToken);
+
+        var beforeCount = activeUsers.Count(user => IsEffectiveAdmin(
+            user.UserRoles.SelectMany(ur => ur.Role.RolePermissions.Select(rp => rp.Permission.Key))));
+
+        if (beforeCount == 0)
+        {
+            return;
+        }
+
+        var afterCount = 0;
+        foreach (var user in activeUsers)
+        {
+            if (deactivatedUserId == user.Id)
+            {
+                continue;
+            }
+
+            HashSet<string> keys;
+            if (userOverride is { } uo && uo.UserId == user.Id)
+            {
+                keys = uo.Permissions.ToHashSet(StringComparer.Ordinal);
+            }
+            else
+            {
+                keys = [];
+                foreach (var userRole in user.UserRoles)
+                {
+                    if (deletedRoleId == userRole.RoleId)
+                    {
+                        continue;
+                    }
+
+                    IEnumerable<string> roleKeys = roleOverride is { } ro && ro.RoleId == userRole.RoleId
+                        ? ro.Permissions
+                        : userRole.Role.RolePermissions.Select(rp => rp.Permission.Key);
+                    keys.UnionWith(roleKeys);
+                }
+            }
+
+            if (IsEffectiveAdmin(keys))
+            {
+                afterCount++;
+            }
+        }
+
+        if (afterCount == 0)
+        {
+            throw new ValidationException("حداقل یک مدیر مؤثر فعال باید در سامانه باقی بماند.");
+        }
     }
 
     private static UserDto MapUser(User user) =>

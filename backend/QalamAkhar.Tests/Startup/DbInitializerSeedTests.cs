@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using QalamAkhar.Domain.Constants;
 using QalamAkhar.Infrastructure;
 using QalamAkhar.Infrastructure.Identity;
 using QalamAkhar.Infrastructure.Persistence.Seeding;
@@ -98,5 +99,59 @@ public sealed class DbInitializerSeedTests
         Assert.AreEqual(permissionCount, await db.Permissions.CountAsync());
         Assert.AreEqual(menuCount, await db.MenuItems.CountAsync());
         Assert.AreEqual(permissionCount, await db.Permissions.Select(p => p.Key).Distinct().CountAsync());
+    }
+
+    [TestMethod]
+    public async Task Seed_NewPermissions_GoToAdminOnly_NotToMember()
+    {
+        await using var db = TestDb.Create();
+        var logger = new CapturingLogger();
+        var options = new AdminSeedOptions { Username = "admin", Password = "InitialPass!12345", InitialPasswordFile = null };
+        await CreateInitializer(db, options, logger).SeedAsync();
+
+        var newKeys = new[]
+        {
+            Permissions.AdminStatsView,
+            Permissions.BooksMetadataView,
+            Permissions.BooksContentView,
+            Permissions.BooksContentManage,
+            Permissions.BooksFilesDownload,
+            Permissions.BooksTrashManage,
+            Permissions.BooksProcessingManage,
+            Permissions.BooksHealthView,
+            Permissions.SettingsView,
+            Permissions.SettingsManage,
+            Permissions.AuditView,
+            Permissions.AuditExport,
+            Permissions.SystemHealthView,
+            Permissions.ReportsView,
+            Permissions.ReportsExport
+        };
+
+        var allKeys = await db.Permissions.Select(p => p.Key).ToListAsync();
+        foreach (var key in newKeys)
+        {
+            CollectionAssert.Contains(allKeys, key, $"Seed must contain permission {key}.");
+        }
+
+        var adminKeys = await db.Roles
+            .Where(r => r.Name == "Admin")
+            .SelectMany(r => r.RolePermissions)
+            .Select(rp => rp.Permission.Key)
+            .ToListAsync();
+        foreach (var key in newKeys)
+        {
+            CollectionAssert.Contains(adminKeys, key, $"Admin role must receive {key}.");
+        }
+
+        var memberKeys = await db.Roles
+            .Where(r => r.Name == "Member")
+            .SelectMany(r => r.RolePermissions)
+            .Select(rp => rp.Permission.Key)
+            .ToListAsync();
+        foreach (var key in newKeys)
+        {
+            CollectionAssert.DoesNotContain(memberKeys, key, $"Member role must not receive {key}.");
+        }
     }
 }

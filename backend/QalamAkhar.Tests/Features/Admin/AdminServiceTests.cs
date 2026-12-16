@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using QalamAkhar.Application.Common.Exceptions;
+using QalamAkhar.Application.Common.Interfaces;
 using QalamAkhar.Application.Features.Admin.Services;
 using QalamAkhar.Application.Features.Admin.Validators;
 using QalamAkhar.Domain.Constants;
@@ -19,7 +20,12 @@ public sealed class AdminServiceTests
 {
     private const string Password = "Passw0rd!";
 
-    private static AdminService CreateService(AppDbContext db)
+    private sealed class TestCurrentUser(Guid? userId) : ICurrentUserService
+    {
+        public Guid? UserId { get; } = userId;
+    }
+
+    private static AdminService CreateService(AppDbContext db, Guid? actorId = null)
     {
         return new AdminService(
             db,
@@ -29,7 +35,8 @@ public sealed class AdminServiceTests
             new UpdateRoleRequestValidator(),
             new ReplaceRolePermissionsRequestValidator(),
             new CreateUserRequestValidator(),
-            new ReplaceUserRolesRequestValidator());
+            new ReplaceUserRolesRequestValidator(),
+            actorId is null ? null : new TestCurrentUser(actorId));
     }
 
     private static AppDbContext CreateSeededDb()
@@ -374,5 +381,178 @@ public sealed class AdminServiceTests
 
         await Assert.ThrowsExceptionAsync<ValidationException>(
             () => service.ReplaceUserRolesAsync(user.Id, new([Guid.NewGuid()])));
+    }
+
+    [TestMethod]
+    public async Task ReplaceUserRoles_SelfChange_ShouldThrowForbidden()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var editorRole = TestDb.AddRole(db, "Editor", isSystemRole: false);
+        var actor = TestDb.AddUser(db, "actor", Password, isActive: true, adminRole);
+        db.SaveChanges();
+        var service = CreateService(db, actor.Id);
+
+        await Assert.ThrowsExceptionAsync<ForbiddenAccessException>(
+            () => service.ReplaceUserRolesAsync(actor.Id, new([editorRole.Id])));
+    }
+
+    [TestMethod]
+    public async Task UpdateUserStatus_DisableSelf_ShouldThrowForbidden()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var actor = TestDb.AddUser(db, "actor", Password, isActive: true, adminRole);
+        db.SaveChanges();
+        var service = CreateService(db, actor.Id);
+
+        await Assert.ThrowsExceptionAsync<ForbiddenAccessException>(
+            () => service.UpdateUserStatusAsync(actor.Id, new(false)));
+    }
+
+    [TestMethod]
+    public async Task ReplaceUserRoles_GrantPermissionActorLacks_ShouldThrowForbidden()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var managerRole = TestDb.AddRole(db, "Manager", isSystemRole: false, usersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: false, adminAccess, usersManage);
+        var actor = TestDb.AddUser(db, "manager", Password, isActive: true, managerRole);
+        var target = TestDb.AddUser(db, "target", Password, isActive: true);
+        db.SaveChanges();
+        var service = CreateService(db, actor.Id);
+
+        await Assert.ThrowsExceptionAsync<ForbiddenAccessException>(
+            () => service.ReplaceUserRolesAsync(target.Id, new([adminRole.Id])));
+    }
+
+    [TestMethod]
+    public async Task ReplaceRolePermissions_GrantPermissionActorLacks_ShouldThrowForbidden()
+    {
+        var db = TestDb.Create();
+        var rolesManage = TestDb.AddPermission(db, Permissions.RolesManage);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var actorRole = TestDb.AddRole(db, "RoleManager", isSystemRole: false, rolesManage);
+        var customRole = TestDb.AddRole(db, "Custom", isSystemRole: false);
+        var actor = TestDb.AddUser(db, "rolemanager", Password, isActive: true, actorRole);
+        db.SaveChanges();
+        var service = CreateService(db, actor.Id);
+
+        await Assert.ThrowsExceptionAsync<ForbiddenAccessException>(
+            () => service.ReplaceRolePermissionsAsync(customRole.Id, new([usersManage.Id])));
+    }
+
+    [TestMethod]
+    public async Task UpdateUserStatus_DisableLastEffectiveAdmin_ShouldThrowValidation()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var managerRole = TestDb.AddRole(db, "Manager", isSystemRole: false, usersManage);
+        var admin = TestDb.AddUser(db, "admin", Password, isActive: true, adminRole);
+        var manager = TestDb.AddUser(db, "manager", Password, isActive: true, managerRole);
+        db.SaveChanges();
+        var service = CreateService(db, manager.Id);
+
+        await Assert.ThrowsExceptionAsync<ValidationException>(
+            () => service.UpdateUserStatusAsync(admin.Id, new(false)));
+
+        var reloaded = await db.Users.AsNoTracking().SingleAsync(u => u.Id == admin.Id);
+        Assert.IsTrue(reloaded.IsActive, "The last effective admin must stay active.");
+    }
+
+    [TestMethod]
+    public async Task ReplaceUserRoles_RemoveRoleOfLastEffectiveAdmin_ShouldThrowValidation()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var managerRole = TestDb.AddRole(db, "Manager", isSystemRole: false, usersManage);
+        var admin = TestDb.AddUser(db, "admin", Password, isActive: true, adminRole);
+        var manager = TestDb.AddUser(db, "manager", Password, isActive: true, managerRole);
+        db.SaveChanges();
+        var service = CreateService(db, manager.Id);
+
+        await Assert.ThrowsExceptionAsync<ValidationException>(
+            () => service.ReplaceUserRolesAsync(admin.Id, new([])));
+
+        var stillAssigned = await db.UserRoles.AsNoTracking().AnyAsync(ur => ur.UserId == admin.Id && ur.RoleId == adminRole.Id);
+        Assert.IsTrue(stillAssigned, "Roles of the last effective admin must not be removed.");
+    }
+
+    [TestMethod]
+    public async Task ReplaceRolePermissions_RemoveLastAdminAccess_ShouldThrowValidation()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var desksView = TestDb.AddPermission(db, Permissions.DesksView);
+        var adminRole = TestDb.AddRole(db, "OpsAdmin", isSystemRole: false, adminAccess, usersManage);
+        TestDb.AddUser(db, "ops", Password, isActive: true, adminRole);
+        db.SaveChanges();
+        var service = CreateService(db);
+
+        await Assert.ThrowsExceptionAsync<ValidationException>(
+            () => service.ReplaceRolePermissionsAsync(adminRole.Id, new([desksView.Id])));
+
+        var roleStillHasAdmin = await db.RolePermissions.AsNoTracking()
+            .AnyAsync(rp => rp.RoleId == adminRole.Id && rp.PermissionId == adminAccess.Id);
+        Assert.IsTrue(roleStillHasAdmin, "Admin permissions of the last effective admin role must remain.");
+    }
+
+    [TestMethod]
+    public async Task DeleteRole_RoleOfLastEffectiveAdmin_ShouldThrowValidation()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var rolesManage = TestDb.AddPermission(db, Permissions.RolesManage);
+        var adminRole = TestDb.AddRole(db, "OpsAdmin", isSystemRole: false, adminAccess, rolesManage);
+        TestDb.AddUser(db, "ops", Password, isActive: true, adminRole);
+        db.SaveChanges();
+        var service = CreateService(db);
+
+        await Assert.ThrowsExceptionAsync<ValidationException>(
+            () => service.DeleteRoleAsync(adminRole.Id));
+
+        Assert.AreEqual(1, await db.Roles.CountAsync(r => r.Id == adminRole.Id));
+    }
+
+    [TestMethod]
+    public async Task DeleteRole_InUseByUser_ShouldThrowValidation()
+    {
+        var db = TestDb.Create();
+        var editorRole = TestDb.AddRole(db, "Editor", isSystemRole: false);
+        TestDb.AddUser(db, "writer", Password, isActive: true, editorRole);
+        db.SaveChanges();
+        var service = CreateService(db);
+
+        await Assert.ThrowsExceptionAsync<ValidationException>(
+            () => service.DeleteRoleAsync(editorRole.Id));
+
+        Assert.AreEqual(1, await db.Roles.CountAsync(r => r.Id == editorRole.Id));
+    }
+
+    [TestMethod]
+    public async Task UpdateUserStatus_DisableAdmin_WhenAnotherEffectiveAdminRemains_ShouldSucceed()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var first = TestDb.AddUser(db, "admin1", Password, isActive: true, adminRole);
+        var second = TestDb.AddUser(db, "admin2", Password, isActive: true, adminRole);
+        db.SaveChanges();
+        var service = CreateService(db, second.Id);
+
+        var updated = await service.UpdateUserStatusAsync(first.Id, new(false));
+
+        Assert.IsFalse(updated.IsActive);
     }
 }

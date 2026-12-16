@@ -90,3 +90,12 @@
 - commit `355a10b` («Complete admin phases A00-A02…») روی `main` قرار گرفت و به `origin/main` push شد (`3785695..355a10b`).
 - ADM-030 VERIFIED: ماتریس هدف مجوزها در `ACCESS.md` بخش ۵ و `evidence/ADM-030.md`.
 - گام بعد: ADM-031 (اعمال کنترل‌ها، خودارتقایی/آخرین مدیر، seed مجوزهای جدید).
+
+
+## 2026-12-16 — ADM-031 پیاده و تست شد
+
+- مجوزهای جدید (۱۵ کلید) در Permissions/PermissionSeed؛ Admin گرفت، Member نگرفت (qalam_admin_a031: Admin 15/25، Member 0/5).
+- AdminService: منع خودارتقایی (تغییر نقش/وضعیت خود، اعطای مجوز نداشته)، محافظت آخرین مدیر مؤثر در چهار عملیات، منع حذف نقش دارای کاربر؛ اجرای تغییرات حساس در تراکنش با pg_advisory_xact_lock.
+- تست‌ها: ۱۰ تست جدید AdminServiceTests، تست seed، تست هم‌زمانی واقعی PostgreSQL روی پایگاه موقت؛ کل مجموعه 135/135 pass.
+- مستندات: ACCESS.md بخش ۶، evidence/ADM-031.md، TASKS.csv (ADM-031 VERIFIED)، PROGRESS.md بازتولید شد.
+- گام بعد: ADM-032 (بازبینی JWT/RefreshToken/کوکی و ابطال نشست).
