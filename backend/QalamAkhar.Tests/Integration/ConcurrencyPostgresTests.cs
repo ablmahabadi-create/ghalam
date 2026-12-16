@@ -26,6 +26,10 @@ public sealed class ConcurrencyPostgresTests
         await setup.Database.MigrateAsync();
 
         var user = TestDb.AddUser(setup, "concurrency-" + Guid.NewGuid().ToString("N"), "Passw0rd!");
+        // جدول Books کلید خارجی OwnerUserId به Users دارد، اما مدل EF رابطهٔ صریحی برای آن
+        // تعریف نمی‌کند؛ کاربر پیش از کتاب ذخیره می‌شود تا ترتیب درج تضمین شود.
+        await setup.SaveChangesAsync();
+
         var book = new Book
         {
             OwnerUserId = user.Id,
@@ -36,6 +40,8 @@ public sealed class ConcurrencyPostgresTests
         };
         setup.Books.Add(book);
 
+        await setup.SaveChangesAsync();
+
         var chapter = new Chapter
         {
             BookId = book.Id,
@@ -44,13 +50,32 @@ public sealed class ConcurrencyPostgresTests
             OriginalHtml = "<p>A</p>",
             CurrentHtml = "<p>A</p>",
             ElementMappingJson = "[1]",
-            CurrentRevisionId = Guid.NewGuid(),
             ProcessingStatus = ChapterProcessingStatus.Ready
         };
         setup.Chapters.Add(chapter);
         await setup.SaveChangesAsync();
 
+        var revision = await AddRevisionAsync(setup, chapter.Id, "<p>A</p>");
+        chapter.CurrentRevisionId = revision;
+        await setup.SaveChangesAsync();
+
         return new Seed(setup, user, book, chapter);
+    }
+
+    // Chapters.CurrentRevisionId کلید خارجی به ChapterRevisions دارد؛ هر توکن بازبینی
+    // باید به یک نسخهٔ واقعی اشاره کند.
+    private static async Task<Guid> AddRevisionAsync(AppDbContext db, Guid chapterId, string html)
+    {
+        var revision = new ChapterRevision
+        {
+            ChapterId = chapterId,
+            Html = html,
+            PlainText = html,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.ChapterRevisions.Add(revision);
+        await db.SaveChangesAsync();
+        return revision.Id;
     }
 
     private static async Task CleanupAsync(Seed seed)
@@ -95,15 +120,18 @@ public sealed class ConcurrencyPostgresTests
             var old = await stale.Chapters.SingleAsync(c => c.Id == seed.Chapter.Id);
 
             // متن به B و سپس به A برمی‌گردد؛ تشخیص ABA با توکن بازبینی انجام می‌شود.
+            var revisionB = await AddRevisionAsync(first, seed.Chapter.Id, "<p>B</p>");
             a.CurrentHtml = "<p>B</p>";
-            a.CurrentRevisionId = Guid.NewGuid();
+            a.CurrentRevisionId = revisionB;
             await first.SaveChangesAsync();
+            var revisionA = await AddRevisionAsync(first, seed.Chapter.Id, "<p>A</p>");
             a.CurrentHtml = "<p>A</p>";
-            a.CurrentRevisionId = Guid.NewGuid();
+            a.CurrentRevisionId = revisionA;
             await first.SaveChangesAsync();
 
+            var staleRevision = await AddRevisionAsync(stale, seed.Chapter.Id, "<p>stale</p>");
             old.CurrentHtml = "<p>stale</p>";
-            old.CurrentRevisionId = Guid.NewGuid();
+            old.CurrentRevisionId = staleRevision;
             await Assert.ThrowsExceptionAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync());
 
             await using var check = CreateContext(connection);
@@ -168,10 +196,12 @@ public sealed class ConcurrencyPostgresTests
             var firstCopy = await first.Chapters.SingleAsync(item => item.Id == seed.Chapter.Id);
             var secondCopy = await second.Chapters.SingleAsync(item => item.Id == seed.Chapter.Id);
 
+            var firstRevision = await AddRevisionAsync(first, seed.Chapter.Id, "<p>ویرایش نخست</p>");
             firstCopy.CurrentHtml = "<p>ویرایش نخست</p>";
-            firstCopy.CurrentRevisionId = Guid.NewGuid();
+            firstCopy.CurrentRevisionId = firstRevision;
+            var secondRevision = await AddRevisionAsync(second, seed.Chapter.Id, "<p>ویرایش دوم</p>");
             secondCopy.CurrentHtml = "<p>ویرایش دوم</p>";
-            secondCopy.CurrentRevisionId = Guid.NewGuid();
+            secondCopy.CurrentRevisionId = secondRevision;
             await first.SaveChangesAsync();
 
             await Assert.ThrowsExceptionAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());

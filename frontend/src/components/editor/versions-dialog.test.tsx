@@ -7,7 +7,16 @@ import { AxiosError, type AxiosAdapter } from 'axios'
 import { axiosInstance } from '../../lib/api/client'
 import { VersionsDialog } from './versions-dialog'
 
-const version = { id: 'v1', documentId: 'book-part', versionNumber: 1, changeNote: 'نسخهٔ اول', wordCount: 2, overallScore: 100, createdAt: '2025-01-01T00:00:00Z', plainText: 'متن قدیمی' }
+const revision = {
+  id: 'r1',
+  chapterId: 'chapter-one',
+  html: '<p>متن قدیمی</p>',
+  plainText: 'متن قدیمی',
+  createdByUserId: 'user-one',
+  createdAt: '2025-01-01T00:00:00Z',
+  reason: 'Save',
+  parentRevisionId: null,
+}
 
 test('history hands a restore conflict to the editor without reporting success', async () => {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://example.test/' })
@@ -18,21 +27,19 @@ test('history hands a restore conflict to the editor without reporting success',
   Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true })
   globals.IS_REACT_ACT_ENVIRONMENT = true
   const previousAdapter = axiosInstance.defaults.adapter
-  let sentExpected: string | undefined
-  let sentRevision: string | undefined
+  let sentRevision: string | null | undefined
   let rejectRestore: (() => void) | undefined
   const adapter: AxiosAdapter = async (config) => {
     if (config.url?.endsWith('/restore')) {
-      const body = JSON.parse(config.data as string) as { expectedContent: string; expectedRevision: string }
-      sentExpected = body.expectedContent
-      sentRevision = body.expectedRevision
+      const body = JSON.parse(config.data as string) as { expectedRevisionId: string | null }
+      sentRevision = body.expectedRevisionId
       return new Promise((_resolve, reject) => {
         rejectRestore = () => reject(new AxiosError('conflict', 'ERR_BAD_REQUEST', config, undefined, {
           data: { success: false, message: 'changed' }, status: 409, statusText: 'Conflict', headers: {}, config,
         }))
       })
     }
-    const data = config.url?.endsWith('/versions') ? [version] : version
+    const data = config.url?.endsWith('/revisions') ? [revision] : revision
     return { data: { success: true, data }, status: 200, statusText: 'OK', headers: {}, config }
   }
   axiosInstance.defaults.adapter = adapter
@@ -42,16 +49,15 @@ test('history hands a restore conflict to the editor without reporting success',
   const root = createRoot(dom.window.document.getElementById('root')!)
   const click = async (button: Element) => { await act(async () => { button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) }) }
   try {
-    await act(async () => { root.render(<VersionsDialog open documentId="book-part" onClose={() => { closed++ }} onRestore={() => { restores++ }} getExpectedContent={() => '<p>مبنای قبلی</p>'} getExpectedRevision={() => 'revision-old'} onContentConflict={() => { conflicts++ }} />) })
+    await act(async () => { root.render(<VersionsDialog open bookId="book-one" chapterId="chapter-one" onClose={() => { closed++ }} onRestore={() => { restores++ }} getExpectedRevision={() => 'revision-old'} onContentConflict={() => { conflicts++ }} />) })
     const buttons = () => [...dom.window.document.querySelectorAll('button')]
-    const versionButton = buttons().find((button) => button.textContent?.includes('نسخهٔ اول'))
+    const versionButton = buttons().find((button) => button.textContent?.includes('ذخیره'))
     assert.ok(versionButton)
     await click(versionButton)
     assert.match(dom.window.document.body.textContent ?? '', /متن قدیمی/)
     const restoreButton = buttons().find((button) => button.textContent?.includes('بازگردانی نسخهٔ انتخابی'))
     assert.ok(restoreButton)
     await click(restoreButton)
-    assert.equal(sentExpected, '<p>مبنای قبلی</p>')
     assert.equal(sentRevision, 'revision-old')
     // Escape must not close the dialog while the request is in flight.
     await act(async () => { dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })

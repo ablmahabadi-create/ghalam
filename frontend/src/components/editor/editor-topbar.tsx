@@ -51,6 +51,8 @@ export function EditorTopbar({
   panelOpen,
   onTogglePreview,
   previewOpen,
+  titleReadOnly = false,
+  showGoals = true,
 }: {
   title: string
   onTitleChange: (value: string) => void
@@ -65,6 +67,8 @@ export function EditorTopbar({
   panelOpen: boolean
   onTogglePreview: () => void
   previewOpen: boolean
+  titleReadOnly?: boolean
+  showGoals?: boolean
 }) {
   const [scoreOpen, setScoreOpen] = useState(false)
   const scoreRef = useRef<HTMLDivElement>(null)
@@ -120,13 +124,14 @@ export function EditorTopbar({
               event.currentTarget.blur()
             }
           }}
+          readOnly={titleReadOnly}
           aria-label="عنوان سند"
           placeholder="سند بدون عنوان"
           className="w-full max-w-[120px] truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-center text-[13px] text-[#3f4a57] outline-none transition hover:border-q-line focus:border-[#cfd4dc] focus:bg-q-surface sm:max-w-[260px]"
         />
         <SaveIndicator state={saveState} />
 
-        <button
+        {showGoals && <button
           type="button"
           onClick={onOpenGoals}
           className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-[#cfd4dc] px-1.5 text-[11.5px] font-medium text-[#3f4a57] transition hover:bg-q-hover sm:px-2"
@@ -134,7 +139,7 @@ export function EditorTopbar({
         >
           <Target className="size-3.5" />
           <span className="hidden sm:inline">اهداف</span>
-        </button>
+        </button>}
 
         <div className="relative shrink-0" ref={scoreRef}>
           <button

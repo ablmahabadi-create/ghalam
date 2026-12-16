@@ -139,11 +139,19 @@ app.MapControllers();
 app.MapOpenApi();
 app.MapScalarApiReference();
 
-// اعمال Migration ها و درج داده‌های اولیه (مجوزها، نقش Admin، کاربر مدیر)
-using (var scope = app.Services.CreateScope())
+// اعمال Migration ها و درج داده‌های اولیه فقط طبق سیاست محیط:
+// در توسعه پیش‌فرض فعال است؛ در Production/Staging فقط با Database__RunMigrationsOnStartup=true.
+if (StartupDatabasePolicy.ShouldInitialize(app.Configuration, app.Environment.EnvironmentName))
 {
+    using var scope = app.Services.CreateScope();
     var initializer = scope.ServiceProvider.GetRequiredService<DbInitializer>();
     await initializer.InitializeAsync();
+}
+else
+{
+    app.Logger.LogInformation(
+        "مهاجرت و مقداردهی اولیهٔ پایگاه داده در محیط «{Environment}» اجرا نشد؛ برای اجرای صریح مقدار Database:RunMigrationsOnStartup=true را تنظیم کنید یا از ابزار QalamAkhar.DbTool استفاده کنید.",
+        app.Environment.EnvironmentName);
 }
 
 app.Run();

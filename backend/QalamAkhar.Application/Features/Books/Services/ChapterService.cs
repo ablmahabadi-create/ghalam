@@ -124,7 +124,7 @@ public sealed class ChapterService : IChapterService
         _db.Suggestions.AddRange(suggestions);
         await _db.SaveChangesAsync(cancellationToken);
 
-        return new ChapterAnalysisDto(suggestions.Select(MapSuggestion).ToList());
+        return new ChapterAnalysisDto(suggestions.Select(MapSuggestion).ToList(), chapter.CurrentRevisionId);
     }
 
     public async Task<ChapterSuggestionDecisionDto> DecideSuggestionAsync(Guid bookId, Guid chapterId, Guid suggestionId, bool accept, ChapterSuggestionDecisionRequest request, CancellationToken cancellationToken = default)

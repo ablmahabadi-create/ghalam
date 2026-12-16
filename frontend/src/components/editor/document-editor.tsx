@@ -10,7 +10,7 @@ import { closeHistory } from '@tiptap/pm/history'
 
 import { EditorTopbar, type SaveState } from '@/components/editor/editor-topbar'
 import { EditorToolbar } from '@/components/editor/editor-toolbar'
-import { SuggestionPanel, type PanelTab } from '@/components/editor/suggestion-panel'
+import { SuggestionPanel } from '@/components/editor/suggestion-panel'
 import { SuggestionBubble } from '@/components/editor/suggestion-bubble'
 import { EditorDrawer } from '@/components/editor/editor-drawer'
 import { PrintPreviewPanel } from '@/components/editor/print-preview/print-preview-panel'
@@ -20,15 +20,25 @@ import { templateToPrintSettings } from '@/lib/print/template-converter'
 import { loadPrintSettings, MM_TO_PX, savePrintSettings } from '@/lib/print/settings'
 import { loadStoredFonts, registerFont } from '@/lib/print/fonts'
 import { wordFontForStack } from '@/lib/print/word-font'
-import { GoalsDialog, shouldShowGoalsOnNew } from '@/components/editor/goals-dialog'
 import { VersionsDialog } from '@/components/editor/versions-dialog'
 import { BookStyleGuideDialog } from '@/components/editor/book-style-guide-dialog'
 import { SuggestionHighlight, type HighlightState } from '@/components/editor/suggestion-highlight'
 import { ConfirmDialog } from '@/components/docs/ui'
 import { ErrorBanner } from '@/components/docs/empty-state'
-import { useDocumentCreation } from '@/components/docs/use-document-creation'
 import { useBookUpload } from '@/features/books/use-book-upload'
-import { deleteBook, downloadBookExport, getBookStyleGuide, updateBookPosition, updateBookPositionOnExit, updateBookStyleGuide } from '@/lib/api/books'
+import {
+  acceptChapterSuggestion,
+  analyzeChapter,
+  deleteBook,
+  dismissChapterSuggestion,
+  downloadBookExport,
+  getBookStyleGuide,
+  getChapter,
+  saveChapter,
+  updateBookPosition,
+  updateBookPositionOnExit,
+  updateBookStyleGuide,
+} from '@/lib/api/books'
 import { protectedTermForSuggestion, withProtectedTerm, withoutProtectedTerm, type BookStyleGuide } from '@/lib/proofreading/book-style-guide'
 import { ApiError } from '@/lib/api/client'
 import { SaveConflictGate } from '@/lib/books/save-conflict-gate'
@@ -38,17 +48,7 @@ import { VIRASTAR_RULE } from '@/lib/proofreading/virastar'
 import { COMPOUND_WORD_RULE } from '@/lib/proofreading/compound-words'
 import { proofreadBookText, suggestionsOverlap } from '@/lib/proofreading/book-proofreading'
 import { loadPersianLexicon, type PersianLexicon } from '@/lib/proofreading/persian-lexicon'
-import {
-  acceptSuggestion,
-  analyzeDocument,
-  deleteDocument,
-  dismissSuggestion,
-  downloadDocument,
-  emptyMetrics,
-  getDocument,
-  plainTextToHtml,
-  updateDocument,
-} from '@/lib/api/documents'
+import { chapterSuggestionToSuggestion, chapterToDocument, isSuggestionStale } from '@/lib/editor/chapter-view'
 import type {
   AnalysisMetrics,
   CategoryKey,
@@ -57,8 +57,18 @@ import type {
   DocumentGoals,
   DocumentSuggestion,
 } from '@/types/document'
-import type { BookChunk } from '@/types/book'
+import type { BookChunk, ChapterDetail } from '@/types/book'
 import { restoreEditorLineBreaks } from '@/lib/documents/editor-line-breaks'
+
+const EMPTY_METRICS: AnalysisMetrics = {
+  words: 0,
+  sentences: 0,
+  paragraphs: 0,
+  averageSentenceLength: 0,
+  readingTimeMinutes: 0,
+  longSentences: 0,
+  lexicalDiversity: 0,
+}
 
 const DEFAULT_CATEGORIES: CategoryScore[] = [
   { category: 'Correctness', categoryKey: 'correctness', score: 100, issueCount: 0 },
@@ -95,48 +105,37 @@ function estimateReadingMinutes(words: number): number {
  * ویرایشگر سند به سبک گرامرلی (RTL):
  * نوار بالا، برگهٔ ویرایش با زیرخط رنگی، نوار ابزار پایین و ستون پیشنهادها.
  */
-export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, renderNavigation, onRestore, resumePosition }: {
+export function DocumentEditor({ initial, book, chapterId, bookChunk, onBookChunkChange, renderNavigation, onRestore, resumePosition }: {
   initial: DocumentDetail
-  book?: { id: string; title: string }
+  book: { id: string; title: string }
+  chapterId: string
   bookChunk?: BookChunk
   onBookChunkChange?: (chunk: BookChunk) => void
   renderNavigation?: (save: () => Promise<boolean>) => ReactNode
-  onRestore: (document: DocumentDetail) => void
+  onRestore: (chapter: ChapterDetail) => void
   /** جای ذخیره‌شدهٔ مکان‌نما و پیمایش برای ادامهٔ دقیق نشست قبل. */
   resumePosition?: { cursorOffset: number; scrollRatio: number }
 }) {
   const router = useRouter()
-  const documentId = initial.id
-  const {
-    creating,
-    uploading,
-    error: creationError,
-    clearError: clearCreationError,
-    createDocumentAndOpen,
-    uploadAndOpen,
-  } = useDocumentCreation()
-  const bookUpload = useBookUpload()
+  const documentId = chapterId
+  const { uploading, error: bookUploadError, clearError: clearCreationError, uploadAndOpen: uploadBookAndOpen } = useBookUpload()
+  const bookUpload = { uploading, error: bookUploadError, clearError: clearCreationError, uploadAndOpen: uploadBookAndOpen }
 
-  const [title, setTitle] = useState(initial.title)
-  const [score, setScore] = useState(initial.overallScore)
-  const [suggestions, setSuggestions] = useState<DocumentSuggestion[]>(() =>
-    book ? [] : initial.suggestions,
-  )
-  const [goals, setGoals] = useState<DocumentGoals>(initial.goals)
-  const [categories, setCategories] = useState<CategoryScore[]>(DEFAULT_CATEGORIES)
-  const [metrics, setMetrics] = useState<AnalysisMetrics>(emptyMetrics)
+  const [title] = useState(initial.title)
+  const [score] = useState(initial.overallScore)
+  const [suggestions, setSuggestions] = useState<DocumentSuggestion[]>([])
+  const goals: DocumentGoals = initial.goals
+  const [categories] = useState<CategoryScore[]>(DEFAULT_CATEGORIES)
+  const metrics = EMPTY_METRICS
   const [wordCount, setWordCount] = useState(initial.wordCount)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [analyzing, setAnalyzing] = useState(false)
-  const [tab, setTab] = useState<PanelTab>('suggestions')
   const [activeCategory, setActiveCategory] = useState<CategoryKey | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [applyingAll, setApplyingAll] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [goalsOpen, setGoalsOpen] = useState(false)
-  const [goalsBusy, setGoalsBusy] = useState(false)
   const [versionsOpen, setVersionsOpen] = useState(false)
   const [styleGuideOpen, setStyleGuideOpen] = useState(false)
   const [styleGuide, setStyleGuide] = useState<BookStyleGuide | null>(null)
@@ -242,7 +241,7 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       const next = saveQueue.current.then(async () => {
       if (!conflictGate.current.canSave(generation)) return false
       if (html === contentRef.current) {
-        if (book) acknowledgeRecoveryDraft(documentId, html, html, draftOwner)
+        acknowledgeRecoveryDraft(documentId, html, html, draftOwner)
         setSaveState('saved')
         return true
       }
@@ -251,18 +250,18 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       setSaveState('saving')
 
       try {
-        const saved = await updateDocument(documentId, { content: html, ...(book ? { expectedContent: contentRef.current, expectedRevision: revisionRef.current } : {}) })
-        if (book) acknowledgeRecoveryDraft(documentId, contentRef.current, saved.content, draftOwner)
-        contentRef.current = saved.content
-        revisionRef.current = saved.contentRevision
+        const saved = await saveChapter(book.id, chapterId, { html, expectedRevisionId: revisionRef.current || null })
+        acknowledgeRecoveryDraft(documentId, contentRef.current, saved.currentHtml, draftOwner)
+        contentRef.current = saved.currentHtml
+        revisionRef.current = saved.chapter.currentRevisionId ?? revisionRef.current
         setSaveState('saved')
         return true
       } catch (cause) {
         setSaveState('error')
-        if (book && cause instanceof ApiError && cause.status === 409) {
+        if (cause instanceof ApiError && cause.status === 409) {
           handleContentConflict(html)
         } else {
-          setError(cause instanceof Error ? cause.message : 'ذخیرهٔ سند ناموفق بود.')
+          setError(cause instanceof Error ? cause.message : 'ذخیرهٔ فصل ناموفق بود.')
         }
         return false
       } finally {
@@ -272,7 +271,7 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       saveQueue.current = next
       return next
     },
-    [book, documentId, draftOwner, handleContentConflict],
+    [book.id, chapterId, documentId, draftOwner, handleContentConflict],
   )
 
   const runAnalysisRef = useRef<() => Promise<void>>(async () => {})
@@ -285,7 +284,6 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
   }, [])
 
   const runAnalysis = useCallback(async () => {
-    if (book) return
     if (savingRef.current) {
       scheduleAnalysis(900)
       return
@@ -293,18 +291,15 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
 
     setAnalyzing(true)
     try {
-      const result = await analyzeDocument(documentId)
-      setSuggestions(result.suggestions)
-      setScore(result.overallScore)
-      setCategories(result.categories)
-      setMetrics(result.metrics)
-      setWordCount(result.metrics.words)
+      const result = await analyzeChapter(book.id, chapterId)
+      const currentRevision = revisionRef.current || null
+      setSuggestions(result.suggestions.map((item) => chapterSuggestionToSuggestion(item, currentRevision)))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'تحلیل سند ناموفق بود.')
+      setError(cause instanceof Error ? cause.message : 'تحلیل فصل ناموفق بود.')
     } finally {
       setAnalyzing(false)
     }
-  }, [book, documentId, scheduleAnalysis])
+  }, [book.id, chapterId, scheduleAnalysis])
 
   runAnalysisRef.current = runAnalysis
 
@@ -317,7 +312,7 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
         return
       }
       setSaveState('saving')
-      if (book) {
+      {
         const saved = writeRecoveryDraft(documentId, { base: contentRef.current, html: editor.getHTML() }, draftOwner)
         setLocalBackupFailed(!saved)
       }
@@ -333,10 +328,8 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       previewTimer.current = setTimeout(() => {
         setPreviewHtml(editor.getHTML())
       }, 250)
-
-      if (!book) scheduleAnalysis(3500)
     },
-    [book, documentId, draftOwner, persistContent, scheduleAnalysis],
+    [documentId, draftOwner, persistContent],
   )
 
   updateRef.current = handleContentChange
@@ -381,7 +374,6 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
           setSuggestionPopupOpen(true)
           setActiveId(id)
           setExpandedId(null)
-          setTab('suggestions')
           setActiveCategory(null)
         }
         return true
@@ -523,9 +515,9 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
     }
   }, [book, bookChunk])
 
-  // تحلیل نخستین و پاک‌سازی تایمرها
+  // تحلیل نخستین فصل و پاک‌سازی تایمرها
   useEffect(() => {
-    if (!book) void runAnalysis()
+    void runAnalysis()
 
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
@@ -534,41 +526,7 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       if (previewTimer.current) clearTimeout(previewTimer.current)
       if (positionTimer.current) clearTimeout(positionTimer.current)
     }
-  }, [book, runAnalysis])
-
-  // نمایش پنجرهٔ اهداف برای سند تازه (مطابق ترجیح کاربر)
-  useEffect(() => {
-    const hasGoals = Boolean(initial.goals.audience || initial.goals.tone || initial.goals.format)
-    if (hasGoals || initial.wordCount > 0) return
-    if (!shouldShowGoalsOnNew()) return
-
-    setGoalsOpen(true)
-  }, [initial.goals, initial.wordCount])
-
-  const commitTitle = useCallback(async () => {
-    if (titleTimer.current) clearTimeout(titleTimer.current)
-
-    const next = title.trim() || 'سند بدون عنوان'
-    if (next === initial.title) return
-
-    try {
-      await updateDocument(documentId, { title: next })
-      setTitle(next)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'ذخیرهٔ عنوان ناموفق بود.')
-    }
-  }, [documentId, initial.title, title])
-
-  const handleTitleChange = useCallback(
-    (value: string) => {
-      setTitle(value)
-      if (titleTimer.current) clearTimeout(titleTimer.current)
-      titleTimer.current = setTimeout(() => {
-        void commitTitle()
-      }, 1200)
-    },
-    [commitTitle],
-  )
+  }, [runAnalysis])
 
   const scrollToSuggestion = useCallback(
     (suggestion: DocumentSuggestion) => {
@@ -596,11 +554,16 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
   )
 
   const handleAcceptAll = useCallback(async () => {
-    if (!editor || !book || !bookChunk || applyingAll || busyId || reviewSuggestions.length === 0) return
+    if (!editor || !bookChunk || applyingAll || busyId || reviewSuggestions.length === 0) return
     setApplyingAll(true)
     setError(null)
 
     try {
+      // فقط پیشنهادهای محلی مرورگر گروهی اعمال می‌شوند؛ پیشنهاد سرور باید
+      // جداگانه و با revision فعلی فصل پذیرفته شود.
+      if (reviewSuggestions.some((item) => !isLocalSuggestion(item))) {
+        throw new Error('برخی پیشنهادها از سرور آمده‌اند؛ آن‌ها را جداگانه بپذیرید تا نسخهٔ فصل کنترل شود.')
+      }
       const { state, view } = editor
       const map = buildTextMap(state.doc)
       if (!isSuggestionSnapshotCurrent(previewTextMap?.text, map)) {
@@ -636,11 +599,11 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       setActiveId(null)
       if (await persistContent(editor.getHTML())) onBookChunkChange?.({ ...bookChunk, editedText: updatedText })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'اعمال پیشنهادهای بخش ناموفق بود.')
+      setError(cause instanceof Error ? cause.message : 'اعمال پیشنهادهای فصل ناموفق بود.')
     } finally {
       setApplyingAll(false)
     }
-  }, [editor, book, bookChunk, applyingAll, busyId, reviewSuggestions, previewTextMap, persistContent, onBookChunkChange])
+  }, [editor, bookChunk, applyingAll, busyId, reviewSuggestions, previewTextMap, persistContent, onBookChunkChange])
 
   const handleAccept = useCallback(
     async (suggestion: DocumentSuggestion) => {
@@ -649,61 +612,54 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       setError(null)
 
       try {
-        if (book && bookChunk) {
-          const map = buildTextMap(editor.state.doc)
-          if (!isSuggestionSnapshotCurrent(previewTextMap?.text, map)) {
-            throw new Error('متن پس از نمایش پیشنهاد تغییر کرده است؛ پیشنهادهای تازه را بررسی کنید.')
-          }
-          const range = resolveSuggestionRange(map, suggestion)
-          if (!range) throw new Error('این پیشنهاد با متن فعلی هم‌خوان نیست؛ بخش را دوباره باز کنید.')
-          if (suggestion.suggestedText.includes('\n')) {
-            const applied = editor.commands.insertContentAt(range, toInsertContent(suggestion.suggestedText))
-            if (!applied) throw new Error('این پیشنهاد روی بخش انتخاب‌شده اعمال نشد.')
-          } else {
-            editor.view.dispatch(editor.state.tr.insertText(suggestion.suggestedText, range.from, range.to))
-          }
-          if (saveTimer.current) clearTimeout(saveTimer.current)
-          if (analyzeTimer.current) clearTimeout(analyzeTimer.current)
-          const updatedHtml = editor.getHTML()
-          const updatedText = buildTextMap(editor.state.doc).text
-          if (!await persistContent(updatedHtml)) return
-          const updatedChunk = {
-            ...bookChunk,
-            editedText: updatedText,
-          }
-          onBookChunkChange?.(updatedChunk)
-          setExpandedId(null)
-          setActiveId(null)
-          return
+        const map = buildTextMap(editor.state.doc)
+        if (!isSuggestionSnapshotCurrent(previewTextMap?.text, map)) {
+          throw new Error('متن پس از نمایش پیشنهاد تغییر کرده است؛ پیشنهادهای تازه را بررسی کنید.')
+        }
+        const range = resolveSuggestionRange(map, suggestion)
+        if (!range) throw new Error('این پیشنهاد با متن فعلی هم‌خوان نیست؛ فصل را دوباره باز کنید.')
+
+        if (!isLocalSuggestion(suggestion) && isSuggestionStale(suggestion, revisionRef.current || null)) {
+          setSuggestions((items) => items.filter((item) => item.id !== suggestion.id))
+          throw new Error('این پیشنهاد برای نسخهٔ قبلی فصل است و پذیرفته نشد؛ فصل را دوباره تحلیل کنید.')
         }
 
-        const range = resolveSuggestionRange(buildTextMap(editor.state.doc), suggestion)
-        if (!range) {
-          setError('این پیشنهاد در متن فعلی پیدا نشد. شاید متن تغییر کرده باشد.')
-          setBusyId(null)
-          return
+        if (suggestion.suggestedText.includes('\n')) {
+          const applied = editor.commands.insertContentAt(range, toInsertContent(suggestion.suggestedText))
+          if (!applied) throw new Error('این پیشنهاد روی بخش انتخاب‌شده اعمال نشد.')
+        } else {
+          editor.view.dispatch(editor.state.tr.insertText(suggestion.suggestedText, range.from, range.to))
         }
-
-        editor
-          .chain()
-          .focus()
-          .insertContentAt({ from: range.from, to: range.to }, toInsertContent(suggestion.suggestedText))
-          .run()
-
         if (saveTimer.current) clearTimeout(saveTimer.current)
         if (analyzeTimer.current) clearTimeout(analyzeTimer.current)
-        if (isLocalSuggestion(suggestion)) {
-          if (await persistContent(editor.getHTML())) scheduleAnalysis(0)
+        const updatedHtml = editor.getHTML()
+        const updatedText = buildTextMap(editor.state.doc).text
+
+        if (!isLocalSuggestion(suggestion)) {
+          try {
+            const decision = await acceptChapterSuggestion(book.id, chapterId, suggestion.id, updatedHtml, revisionRef.current)
+            acknowledgeRecoveryDraft(documentId, contentRef.current, updatedHtml, draftOwner)
+            contentRef.current = updatedHtml
+            revisionRef.current = decision.currentRevisionId ?? revisionRef.current
+            setSuggestions((items) => items.filter((item) => item.id !== suggestion.id))
+            setSaveState('saved')
+          } catch (cause) {
+            editor.commands.setContent(restoreEditorLineBreaks(contentRef.current), { emitUpdate: false })
+            setPreviewHtml(editor.getHTML())
+            if (cause instanceof ApiError && cause.status === 409) {
+              setSuggestions((items) => items.filter((item) => item.id !== suggestion.id))
+              throw new Error('این پیشنهاد منقضی شده است؛ فصل در جای دیگری تغییر کرده. فصل را دوباره تحلیل کنید.')
+            }
+            throw cause
+          }
+          if (bookChunk) onBookChunkChange?.({ ...bookChunk, editedText: updatedText })
           setExpandedId(null)
           setActiveId(null)
           return
         }
-        contentRef.current = editor.getHTML()
 
-        const decision = await acceptSuggestion(documentId, suggestion.id, editor.getHTML())
-        setSuggestions(decision.suggestions)
-        setScore(decision.overallScore)
-        setSaveState('saved')
+        if (!await persistContent(updatedHtml)) return
+        if (bookChunk) onBookChunkChange?.({ ...bookChunk, editedText: updatedText })
         setExpandedId(null)
         setActiveId(null)
       } catch (cause) {
@@ -712,7 +668,7 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
         setBusyId(null)
       }
     },
-    [book, bookChunk, documentId, editor, onBookChunkChange, persistContent, previewTextMap, scheduleAnalysis],
+    [book.id, chapterId, bookChunk, documentId, draftOwner, editor, onBookChunkChange, persistContent, previewTextMap],
   )
 
   const handleDismiss = useCallback(
@@ -727,8 +683,20 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
           setActiveId(null)
           return
         }
-        const decision = await dismissSuggestion(documentId, suggestion.id)
-        setSuggestions(decision.suggestions)
+        if (isSuggestionStale(suggestion, revisionRef.current || null)) {
+          setSuggestions((items) => items.filter((item) => item.id !== suggestion.id))
+          throw new Error('این پیشنهاد برای نسخهٔ قبلی فصل است؛ فصل را دوباره تحلیل کنید.')
+        }
+        try {
+          await dismissChapterSuggestion(book.id, chapterId, suggestion.id)
+        } catch (cause) {
+          if (cause instanceof ApiError && cause.status === 409) {
+            setSuggestions((items) => items.filter((item) => item.id !== suggestion.id))
+            throw new Error('این پیشنهاد منقضی شده است؛ فصل دوباره تحلیل شود.')
+          }
+          throw cause
+        }
+        setSuggestions((items) => items.filter((item) => item.id !== suggestion.id))
         setExpandedId(null)
         setActiveId(null)
       } catch (cause) {
@@ -737,7 +705,7 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
         setBusyId(null)
       }
   },
-    [documentId],
+    [book.id, chapterId],
   )
 
   const handleException = useCallback(
@@ -798,47 +766,19 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
     }
   }, [book, exceptionNotice])
 
-  const saveGoals = useCallback(
-    async (next: DocumentGoals) => {
-      setGoalsBusy(true)
-      try {
-        await updateDocument(documentId, { goals: next })
-        setGoals(next)
-        setGoalsOpen(false)
-        await runAnalysis()
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'ذخیرهٔ اهداف ناموفق بود.')
-      } finally {
-        setGoalsBusy(false)
-      }
-    },
-    [documentId, runAnalysis],
-  )
-
-  const applyRewrite = useCallback(
-    async (text: string) => {
-      const html = plainTextToHtml(text)
-      editor?.commands.setContent(html)
-      if (await persistContent(html)) await runAnalysis()
-    },
-    [editor, persistContent, runAnalysis],
-  )
-
   const handleDownload = useCallback(async () => {
     try {
       if (!(await flushSave())) return
-      if (book) {
-        const fonts = loadStoredFonts()
-        const [body, heading] = await Promise.all([
-          wordFontForStack(printSettings.body.fontFamily, fonts),
-          wordFontForStack(printSettings.headings.fontFamily, fonts),
-        ])
-        await downloadBookExport(book.id, book.title, { body, heading })
-      } else await downloadDocument(documentId, title)
+      const fonts = loadStoredFonts()
+      const [body, heading] = await Promise.all([
+        wordFontForStack(printSettings.body.fontFamily, fonts),
+        wordFontForStack(printSettings.headings.fontFamily, fonts),
+      ])
+      await downloadBookExport(book.id, book.title, { body, heading })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'دانلود سند ناموفق بود.')
+      setError(cause instanceof Error ? cause.message : 'دانلود کتاب ناموفق بود.')
     }
-  }, [book, documentId, flushSave, title, printSettings])
+  }, [book.id, book.title, flushSave, printSettings])
 
   const handleDelete = useCallback(async () => {
     setDeleting(true)
@@ -848,15 +788,14 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
         setDeleteOpen(false)
         return
       }
-      if (book) await deleteBook(book.id)
-      else await deleteDocument(documentId)
+      await deleteBook(book.id)
       router.push('/library')
     } catch (cause) {
       setDeleteOpen(false)
-      setError(cause instanceof Error ? cause.message : 'حذف سند ناموفق بود.')
+      setError(cause instanceof Error ? cause.message : 'حذف کتاب ناموفق بود.')
       setDeleting(false)
     }
-  }, [book, documentId, flushSave, router])
+  }, [book.id, flushSave, router])
 
   const filteredSuggestions = useMemo(() => {
     const list = activeCategory
@@ -898,8 +837,6 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
   )
 
   const panelProps = {
-    tab,
-    onTabChange: setTab,
     suggestions: reviewSuggestions,
     filteredSuggestions,
     textMap: previewTextMap,
@@ -912,7 +849,7 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
     activeId,
     busyId,
     applyingAll,
-    onAcceptAll: book && bookChunk && editor ? () => void handleAcceptAll() : undefined,
+    onAcceptAll: bookChunk && editor ? () => void handleAcceptAll() : undefined,
     onExpand: (id: string) => {
       setBubbleOpen(false)
       const suggestion = reviewSuggestions.find((item) => item.id === id)
@@ -921,12 +858,10 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
     onActivate: setActiveId,
     onAccept: (suggestion: DocumentSuggestion) => void handleAccept(suggestion),
     onDismiss: (suggestion: DocumentSuggestion) => void handleDismiss(suggestion),
-    onException: book && styleGuide ? (suggestion: DocumentSuggestion) => void handleException(suggestion) : undefined,
-    exceptionTermFor: book && styleGuide && previewTextMap
+    onException: styleGuide ? (suggestion: DocumentSuggestion) => void handleException(suggestion) : undefined,
+    exceptionTermFor: styleGuide && previewTextMap
       ? (suggestion: DocumentSuggestion) => protectedTermForSuggestion(previewTextMap.text, suggestion)
       : undefined,
-    onApplyRewrite: applyRewrite,
-    documentId,
   }
 
   const renderPanel = (className?: string): ReactNode => (
@@ -938,14 +873,16 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
       <div className="flex min-w-0 flex-1 flex-col">
         <EditorTopbar
           title={title}
-          onTitleChange={handleTitleChange}
-          onTitleCommit={() => void commitTitle()}
+          onTitleChange={() => undefined}
+          onTitleCommit={() => undefined}
+          titleReadOnly
+          showGoals={false}
           saveState={saveState}
           score={score}
           analyzing={analyzing}
           categories={categories}
           onOpenDrawer={() => setDrawerOpen(true)}
-          onOpenGoals={() => setGoalsOpen(true)}
+          onOpenGoals={() => undefined}
           onOpenPanel={() => setPanelOpen((value) => !value)}
           panelOpen={panelOpen}
           onTogglePreview={() => setPrintOpen((value) => !value)}
@@ -987,7 +924,8 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
             {saveConflict.source === 'restore' && <p>متن محلی زیر، متن فعلی این زبانه است، نه نسخهٔ تاریخی انتخاب‌شده. برای بازگرداندن نسخهٔ تاریخی، پس از رفع تعارض دوباره تاریخچه را باز کنید.</p>}
             <button type="button" className="rounded border border-q-line px-2 py-2" disabled={loadingConflict} onClick={() => {
               setLoadingConflict(true)
-              void getDocument(documentId).then((server) => {
+              void getChapter(book.id, chapterId).then((detail) => {
+                const server = chapterToDocument(detail, book.title)
                 setSaveConflict((current) => current ? { ...current, server } : current)
                 setError(null)
               }).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'دریافت نسخهٔ سرور ناموفق بود.')).finally(() => setLoadingConflict(false))
@@ -1096,12 +1034,11 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
           )
         })()}
 
-        {(creationError || bookUpload.error || error) && (
+        {(bookUpload.error || error) && (
           <div className="q-no-print border-b border-q-line px-3 py-2">
             <ErrorBanner
-              message={creationError || bookUpload.error || error || ''}
+              message={bookUpload.error || error || ''}
               onClose={() => {
-                clearCreationError()
                 bookUpload.clearError()
                 setError(null)
               }}
@@ -1312,22 +1249,18 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
         onClose={() => setDrawerOpen(false)}
         documentId={documentId}
         title={title}
-        book={Boolean(book)}
-        onCreate={() => void createDocumentAndOpen()}
-        creating={creating}
-        uploading={book ? bookUpload.uploading : uploading}
+        uploading={bookUpload.uploading}
         onUpload={(file) => {
           void (async () => {
             if (!(await flushSave())) return
-            if (book) await bookUpload.uploadAndOpen(file)
-            else await uploadAndOpen(file)
+            await bookUpload.uploadAndOpen(file)
           })()
         }}
         onDownload={() => void handleDownload()}
         onPrint={() => window.print()}
         onOpenVersions={() => void flushSave().then((saved) => {
           if (!saved) return
-          if (book && editor) {
+          if (editor) {
             editor.setEditable(false, false)
             if (editor.getHTML() !== contentRef.current) {
               editor.setEditable(true, false)
@@ -1348,35 +1281,26 @@ export function DocumentEditor({ initial, book, bookChunk, onBookChunkChange, re
         onPaste={() => runEditorCommand('paste')}
       />
 
-      <GoalsDialog
-        open={goalsOpen}
-        goals={goals}
-        documentId={documentId}
-        busy={goalsBusy}
-        onClose={() => setGoalsOpen(false)}
-        onSave={(next) => void saveGoals(next)}
-      />
-
-      {book && styleGuide && <BookStyleGuideDialog open={styleGuideOpen} bookId={book.id} initial={styleGuide} onClose={() => setStyleGuideOpen(false)} onSaved={setStyleGuide} />}
+      {styleGuide && <BookStyleGuideDialog open={styleGuideOpen} bookId={book.id} initial={styleGuide} onClose={() => setStyleGuideOpen(false)} onSaved={setStyleGuide} />}
 
       <VersionsDialog
         open={versionsOpen}
-        documentId={documentId}
+        bookId={book.id}
+        chapterId={chapterId}
         onRestore={onRestore}
-        getExpectedContent={book ? () => contentRef.current : undefined}
-        getExpectedRevision={book ? () => revisionRef.current : undefined}
-        canRestore={book ? () => Boolean(editor && editor.getHTML() === contentRef.current && !conflictGate.current.isBlocked()) : undefined}
-        onContentConflict={book ? () => handleContentConflict(contentRef.current, 'restore') : undefined}
+        getExpectedRevision={() => revisionRef.current || null}
+        canRestore={() => Boolean(editor && editor.getHTML() === contentRef.current && !conflictGate.current.isBlocked())}
+        onContentConflict={() => handleContentConflict(contentRef.current, 'restore')}
         onClose={() => {
           setVersionsOpen(false)
-          if (book && !conflictGate.current.isBlocked()) editor?.setEditable(true, false)
+          if (!conflictGate.current.isBlocked()) editor?.setEditable(true, false)
         }}
       />
 
       <ConfirmDialog
         open={deleteOpen}
-        title={book ? 'انتقال کتاب به سطل زباله' : 'انتقال سند به سطل زباله'}
-        description={`«${book?.title ?? title}» به سطل زباله منتقل می‌شود و می‌توانید آن را بازیابی کنید.`}
+        title="انتقال کتاب به سطل زباله"
+        description={`«${book.title}» به سطل زباله منتقل می‌شود و می‌توانید آن را بازیابی کنید.`}
         confirmLabel="انتقال به سطل زباله"
         busy={deleting}
         onConfirm={() => void handleDelete()}

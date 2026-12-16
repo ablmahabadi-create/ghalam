@@ -3,49 +3,50 @@
 import { useCallback, useEffect, useState } from 'react'
 import { History, Loader2, RotateCcw } from 'lucide-react'
 import { QDialog, qBtn } from '@/components/docs/ui'
-import { getVersion, listVersions, restoreVersion } from '@/lib/api/documents'
+import { listChapterRevisions, restoreChapterRevision } from '@/lib/api/books'
 import { ApiError } from '@/lib/api/client'
+import { countChapterWords, revisionReasonLabel, stripChapterHtml } from '@/lib/editor/chapter-view'
 import { faNumber, formatDateTime } from '@/lib/documents/format'
-import type { DocumentDetail, DocumentVersionDetail, DocumentVersionSummary } from '@/types/document'
+import type { ChapterDetail, ChapterRevision } from '@/types/book'
 
-/** پنجرهٔ تاریخچهٔ نسخه‌های سند جاری با امکان بازگردانی. */
+/** پنجرهٔ تاریخچهٔ نسخه‌های فصل جاری با امکان بازگردانی. */
 export function VersionsDialog({
   open,
-  documentId,
+  bookId,
+  chapterId,
   onClose,
   onRestore,
-  getExpectedContent,
   getExpectedRevision,
   onContentConflict,
   canRestore,
 }: {
   open: boolean
-  documentId: string
+  bookId: string
+  chapterId: string
   onClose: () => void
-  onRestore: (document: DocumentDetail) => void
-  getExpectedContent?: () => string
-  getExpectedRevision?: () => string
+  onRestore: (detail: ChapterDetail) => void
+  getExpectedRevision?: () => string | null
   onContentConflict?: () => void
   canRestore?: () => boolean
 }) {
-  const [versions, setVersions] = useState<DocumentVersionSummary[]>([])
+  const [revisions, setRevisions] = useState<ChapterRevision[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [preview, setPreview] = useState<DocumentVersionDetail | null>(null)
+  const [preview, setPreview] = useState<ChapterRevision | null>(null)
   const [restoring, setRestoring] = useState(false)
 
   const load = useCallback(async () => {
     if (!open) return
     setLoading(true)
     try {
-      setVersions(await listVersions(documentId))
+      setRevisions(await listChapterRevisions(bookId, chapterId))
       setError(null)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'دریافت نسخه‌ها ناموفق بود.')
     } finally {
       setLoading(false)
     }
-  }, [documentId, open])
+  }, [bookId, chapterId, open])
 
   useEffect(() => {
     if (open) {
@@ -62,7 +63,7 @@ export function VersionsDialog({
     }
     setRestoring(true)
     try {
-      const restored = await restoreVersion(preview.documentId, preview.id, getExpectedContent?.(), getExpectedRevision?.())
+      const restored = await restoreChapterRevision(bookId, chapterId, preview.id, getExpectedRevision?.() ?? null)
       onRestore(restored)
       onClose()
     } catch (cause) {
@@ -107,14 +108,14 @@ export function VersionsDialog({
         </p>
       )}
 
-      {getExpectedContent && <p className="mb-3 text-xs text-q-soft">بازگردانی، متن و تنظیمات این بخش را به نسخهٔ انتخاب‌شده برمی‌گرداند. اگر بخش در جای دیگری تغییر کرده باشد، بازگردانی متوقف می‌شود تا ابتدا نسخه‌ها را مقایسه کنید.</p>}
+      {getExpectedRevision && <p className="mb-3 text-xs text-q-soft">بازگردانی، متن این فصل را به نسخهٔ انتخاب‌شده برمی‌گرداند. اگر فصل در جای دیگری تغییر کرده باشد، بازگردانی متوقف می‌شود تا ابتدا نسخه‌ها را مقایسه کنید.</p>}
       {loading ? (
         <div className="space-y-2">
           {Array.from({ length: 3 }).map((_, index) => (
             <div key={index} className="h-14 animate-pulse rounded-xl bg-q-hover" />
           ))}
         </div>
-      ) : versions.length === 0 ? (
+      ) : revisions.length === 0 ? (
         <div className="flex flex-col items-center py-10 text-center">
           <History className="size-8 text-q-faint" />
           <p className="mt-3 text-[13px] font-bold text-q-ink">نسخه‌ای ثبت نشده است</p>
@@ -124,44 +125,36 @@ export function VersionsDialog({
         </div>
       ) : (
         <ol className="space-y-2">
-          {versions.map((version) => {
-            const selected = preview?.id === version.id
+          {revisions.map((revision, index) => {
+            const selected = preview?.id === revision.id
+            const plainText = revision.plainText || stripChapterHtml(revision.html)
 
             return (
-              <li key={version.id}>
+              <li key={revision.id}>
                 <button
                   type="button"
-                  onClick={async () => {
-                    try {
-                      setPreview(await getVersion(version.documentId, version.id))
-                    } catch (cause) {
-                      setError(cause instanceof Error ? cause.message : 'دریافت نسخه ناموفق بود.')
-                    }
-                  }}
+                  onClick={() => setPreview(revision)}
                   className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-start transition ${
                     selected ? 'border-q-brand bg-q-brand-soft' : 'border-q-line hover:bg-q-canvas'
                   }`}
                 >
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-q-canvas text-[11px] font-bold text-q-brand-ink">
-                    v{faNumber(version.versionNumber)}
+                    v{faNumber(revisions.length - index)}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px] font-semibold text-q-ink">
-                      {version.changeNote ?? 'ذخیرهٔ خودکار'}
+                      {revisionReasonLabel(revision.reason)}
                     </span>
                     <span className="mt-0.5 block text-[10.5px] text-q-soft">
-                      {faNumber(version.wordCount)} واژه · {formatDateTime(version.createdAt)}
+                      {faNumber(countChapterWords(plainText))} واژه · {formatDateTime(revision.createdAt)}
                     </span>
-                  </span>
-                  <span className="shrink-0 text-[10px] text-q-faint">
-                    امتیاز {faNumber(version.overallScore)}
                   </span>
                 </button>
 
                 {selected && preview && (
                   <div className="q-scroll mt-2 max-h-52 overflow-y-auto rounded-xl border border-q-line bg-q-canvas p-3">
                     <p className="whitespace-pre-wrap text-[12px] leading-7 text-q-ink">
-                      {preview.plainText || 'این نسخه متنی ندارد.'}
+                      {plainText || 'این نسخه متنی ندارد.'}
                     </p>
                   </div>
                 )}

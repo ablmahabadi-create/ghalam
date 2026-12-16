@@ -26,4 +26,10 @@ public sealed class AdminSeedOptions
 
     /// <summary>نام نمایشی مدیر پیش‌فرض.</summary>
     public string FullName { get; set; } = "مدیر سامانه";
+
+    /// <summary>
+    /// مسیر فایل یک‌بارمصرفی که رمز اولیهٔ تولیدشدهٔ مدیر در آن نوشته می‌شود تا در لاگ پایدار چاپ نشود.
+    /// مسیر نسبی نسبت به ریشه محتوای برنامه است. پیش‌فرض: <c>App_Data/initial-admin-password.txt</c>.
+    /// </summary>
+    public string? InitialPasswordFile { get; set; }
 }

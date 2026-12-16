@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Security.Cryptography;
@@ -35,25 +36,34 @@ public sealed class DbInitializer
     private readonly IDateTime _dateTime;
     private readonly AdminSeedOptions _adminSeedOptions;
     private readonly ILogger<DbInitializer> _logger;
+    private readonly IHostEnvironment? _environment;
 
     public DbInitializer(
         AppDbContext db,
         IPasswordHasher passwordHasher,
         IDateTime dateTime,
         IOptions<AdminSeedOptions> adminSeedOptions,
-        ILogger<DbInitializer> logger)
+        ILogger<DbInitializer> logger,
+        IHostEnvironment? environment = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
         _dateTime = dateTime;
         _adminSeedOptions = adminSeedOptions.Value;
         _logger = logger;
+        _environment = environment;
     }
 
     /// <summary>اعمال ساختار پایگاه داده و درج داده‌های اولیه.</summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await _db.Database.MigrateAsync(cancellationToken);
+        await SeedAsync(cancellationToken);
+    }
+
+    /// <summary>درج داده‌های اولیه بدون اجرای migration؛ idempotent برای اجرای دوباره.</summary>
+    public async Task SeedAsync(CancellationToken cancellationToken = default)
+    {
         await SeedPermissionsAsync(cancellationToken);
         await SeedAdminRoleAsync(cancellationToken);
         await SeedMemberRoleAsync(cancellationToken);
@@ -426,7 +436,12 @@ public sealed class DbInitializer
             if (string.IsNullOrWhiteSpace(_adminSeedOptions.Password))
             {
                 initialPassword = GenerateInitialPassword();
-                _logger.LogWarning("رمز اولیهٔ مدیر ({Username}) فقط برای این بار: {InitialPassword}", _adminSeedOptions.Username, initialPassword);
+                var passwordFile = WriteInitialPasswordFile(initialPassword);
+                // خود رمز هرگز در لاگ نوشته نمی‌شود؛ فقط مسیر فایل یک‌بارمصرف اعلام می‌شود.
+                _logger.LogWarning(
+                    "رمز اولیهٔ مدیر ({Username}) در فایل یک‌بارمصرف {PasswordFile} نوشته شد؛ پس از تغییر رمز، فایل را حذف کنید.",
+                    _adminSeedOptions.Username,
+                    passwordFile);
             }
             else
             {
@@ -477,6 +492,28 @@ public sealed class DbInitializer
                 "رمز عبور کاربر «{Username}» بر اساس پیکربندی بازنشانی شد؛ پس از تأیید ورود، AdminSeed__ResetPassword را غیرفعال کنید.",
                 adminUser.Username);
         }
+    }
+
+    private string WriteInitialPasswordFile(string password)
+    {
+        const string defaultRelativePath = "App_Data/initial-admin-password.txt";
+        var contentRoot = _environment?.ContentRootPath ?? Directory.GetCurrentDirectory();
+        var configured = _adminSeedOptions.InitialPasswordFile;
+        var relative = string.IsNullOrWhiteSpace(configured) ? defaultRelativePath : configured;
+        var path = Path.GetFullPath(Path.IsPathRooted(relative) ? relative : Path.Combine(contentRoot, relative));
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        File.WriteAllText(path, password + Environment.NewLine);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        return path;
     }
 
     private static string GenerateInitialPassword()

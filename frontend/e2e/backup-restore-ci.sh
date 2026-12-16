@@ -35,14 +35,12 @@ for _ in {1..60}; do
   sleep 1
 done
 [[ "$status" == Ready ]]
-chunk_id=$(curl -fsS "$api/api/books/$book_id/chunks" -H "Authorization: Bearer $token" | jq -er '.data[0].id')
-doc=$(curl -fsS -X POST "$api/api/documents/book-chunks/$book_id/$chunk_id" -H "Authorization: Bearer $token")
-doc_id=$(jq -er '.data.id' <<< "$doc")
-original=$(jq -er '.data.content' <<< "$doc")
-revision=$(jq -er '.data.contentRevision' <<< "$doc")
-updated='<p>متن ویرایش‌شدهٔ پشتیبان</p><p>بند دوم برای بازیابی</p>'
-payload=$(jq -n --arg content "$updated" --arg expectedContent "$original" --arg expectedRevision "$revision" '{content:$content,expectedContent:$expectedContent,expectedRevision:$expectedRevision}')
-curl -fsS -X PUT "$api/api/documents/$doc_id" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$payload" >/dev/null
+chapter_id=$(curl -fsS "$api/api/books/$book_id/chapters" -H "Authorization: Bearer $token" | jq -er '.data[0].id')
+chapter=$(curl -fsS "$api/api/books/$book_id/chapters/$chapter_id" -H "Authorization: Bearer $token")
+revision=$(jq -er '.data.chapter.currentRevisionId' <<< "$chapter")
+updated='<p>متن نخست کتاب آزمایشی است. ویرایش‌شدهٔ پشتیبان</p><p>این بند دوم کتاب آزمایشی است.</p>'
+payload=$(jq -n --arg html "$updated" --arg expectedRevisionId "$revision" '{html:$html,expectedRevisionId:(if $expectedRevisionId == "null" then null else $expectedRevisionId end)}')
+curl -fsS -X PUT "$api/api/books/$book_id/chapters/$chapter_id" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$payload" >/dev/null
 
 # Quiesce the only API/worker before taking the DB and file copies. No user
 # traffic or other writers exist in this disposable, single-instance CI job.
@@ -74,14 +72,14 @@ done
 if [[ "$ready" != true ]]; then cat "$work/restore-backend.log"; exit 1; fi
 
 # Fetch restored edit and export through the real API backed by the restored DB.
-restored=$(curl -fsS "$api/api/documents/$doc_id" -H "Authorization: Bearer $token")
-[[ "$(jq -er '.data.content' <<< "$restored")" == "$updated" ]]
+restored=$(curl -fsS "$api/api/books/$book_id/chapters/$chapter_id" -H "Authorization: Bearer $token")
+[[ "$(jq -er '.data.currentHtml' <<< "$restored")" == "$updated" ]]
 curl -fsS "$api/api/books/$book_id/export" -H "Authorization: Bearer $token" -o "$work/export.docx"
 python3 - "$work/export.docx" <<'PY'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as doc:
     xml = doc.read('word/document.xml').decode('utf-8')
-    assert 'متن ویرایش‌شدهٔ پشتیبان' in xml
-    assert 'بند دوم برای بازیابی' in xml
+    assert 'ویرایش‌شدهٔ پشتیبان' in xml
+    assert 'این بند دوم کتاب آزمایشی است.' in xml
 print('Restored book, edit, original file and Word export verified.')
 PY

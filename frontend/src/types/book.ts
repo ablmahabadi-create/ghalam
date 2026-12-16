@@ -59,17 +59,8 @@ export interface ChapterSuggestion {
 }
 
 export interface ChapterAnalysis {
-  overallScore: number
-  metrics: {
-    words: number
-    sentences: number
-    paragraphs: number
-    averageSentenceLength: number
-    readingTimeMinutes: number
-    longSentences: number
-    lexicalDiversity: number
-  }
   suggestions: ChapterSuggestion[]
+  currentRevisionId?: string | null
 }
 
 export interface ChapterSuggestionDecision {

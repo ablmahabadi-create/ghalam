@@ -1,0 +1,85 @@
+# کارنگاشت مدیریت (افزایشی)
+
+این فایل فقط افزودنی است؛ هر رکورد با زمان UTC ثبت می‌شود و رکوردهای قبلی پاک نمی‌شوند.
+
+## 2026-12-16T17:40Z — ADM-000 — خط مبنا و محیط ایزوله
+
+- هدف: ثبت نسخه ابزارها، وضعیت مخزن، خطرهای startup و آماده‌سازی محیط ایزوله پیش از هر اجرای نوشتنی.
+- بررسی‌ها: `git status/log/remote`، `Program.cs`، `DbInitializer.cs`، `AppDbContextFactory.cs`، `appsettings*.json`، `frontend/AGENTS.md`، `README.md`، `SECURITY.md`، `TASKS.md`، `STATUS.md`، `DOCS/ARCHITECTURE.md`، `DOCS/CONTRIBUTING.md`، `backend/PUBLISHER-EXPORT.md`، workflowها و اسکریپت‌های build/start.
+- تغییر: ایجاد `DOCS/admin/ADMIN_MASTER.md`، `TASKS.csv` (ورود نخست از سند همراه)، `BASELINE.md`، `WORKLOG.md`، `HANDOFF.md`، `DECISIONS.md`، `DATABASE.md`، `ACCESS.md`، `API.md`، `RUNBOOK.md`، `FINAL_AUDIT.md`.
+- ابزار: نصب .NET SDK `10.0.405` در `/tmp/qalam-tools/dotnet` (exit 0)؛ نصب PostgreSQL `17.12` در `/tmp/qalam-tools/pg`؛ راه‌اندازی `initdb` و `pg_ctl` روی `127.0.0.1:55432` (exit 0).
+- دستور پاک‌سازی‌شده از اسرار: هیچ رمزی در فایل یا خروجی ثبت نشد؛ رشته اتصال تست بدون رمز و با `trust` است.
+- خروجی واقعی: `psql` در بسته embedded نبود (exit 127)؛ با ابزار موقت Npgsql در `/tmp/qalam-tools/pgtool` بانک `qalam_admin_a00` ساخته شد و `pg_database` فقط `postgres`, `qalam_admin_a00`, `template0`, `template1` را برگرداند.
+- ریسک: ابزارهای `/tmp` ماندگار نیستند؛ `dotnet ef` نصب نشده و migration جدید در فازهای بعد به ابزار نیاز دارد.
+- گام بعد: ADM-001/002/003.
+
+## 2026-12-16T17:50Z — ADM-001 — حافظه پروژه و اسکریپت گزارش
+
+- هدف: اسکریپت معتبرساز/تولیدکننده `PROGRESS.md`، تست‌های تشخیص خطا و پیوند ریشه.
+- تغییر — ایجاد: `scripts/admin-progress.mjs`، `scripts/admin-progress.test.mjs`، `DOCS/admin/PROGRESS.md` (تولیدشده). تغییر — ویرایش: `TASKS.md`، `STATUS.md` (افزودن بخش کوتاه با پیوند نسبی).
+- خروجی واقعی:
+  - `node --test scripts/admin-progress.test.mjs` → ۱۵ تست، ۱۵ پاس، ۰ شکست (exit 0). پوشش: سطر تکراری، شناسه سند اصلی مفقود، وابستگی نامعتبر، حلقه، VERIFIED بی‌مدرک، فایل مدرک مفقود، فایل ارجاعی مفقود، BLOCKED بی‌علت، وضعیت نامعتبر، حذف NOT_APPLICABLE موجه از مخرج، والد در زیرکار، `--check` کهنه، قطعیت خروجی.
+  - `node scripts/admin-progress.mjs --check` → `OK — 0/47 VERIFIED (0٪)` پیش از تکمیل A00.
+- گام بعد: ADM-002/003.
+
+## 2026-12-16T18:00Z — ADM-003 — خط مبنای build و تست
+
+- هدف: اجرای واقعی build/تست روی محیط ایزوله و جداسازی شکست قبلی.
+- نصب وابستگی فرانت‌اند: `corepack pnpm@10.34.9 install --frozen-lockfile` در `frontend` → موفق (20s، exit 0).
+- خروجی واقعی:
+  - `dotnet build backend/QalamAkhar.slnx` → موفق، 0 Warning، 0 Error (38.25s، exit 0).
+  - `dotnet test backend/QalamAkhar.slnx --no-build` با `ConnectionStrings__Default=Host=127.0.0.1;Port=55432;Database=qalam_admin_a00;Username=postgres` و `ASPNETCORE_ENVIRONMENT=Development` → **108 پاس، 3 شکست، 0 صرف‌نظر، مجموع 111** (exit 1).
+  - `npx --no-install tsc --noEmit` در `frontend` → exit 0.
+  - `npx --no-install next build` در `frontend` → exit 0 (Next.js 16.5.1).
+  - `npm run test:proofreading` → 36/36 پاس؛ `npm run test:print-templates` → 13/13 پاس؛ `npm run test:editor-ui` → 4/4 پاس.
+  - تلاش اول برای تست‌های فرانت با `npx --no-install pnpm` ناموفق بود (npm بسته `pnpm@12.29.0` را خواست)؛ با `npm run` اصلاح شد.
+- شکست‌ها: هر ۳ در `ConcurrencyPostgresTests.SeedAsync` با خطای `23503` نقض FK `FK_BookDocuments_Users_UserId`؛ علت: نبود رابطه EF برای `Book.OwnerUserId` و درج کتاب پیش از کاربر. کد این جلسه تغییری نکرده → شکست قبلی؛ شناسه `ADM-004` ثبت شد.
+- migration: فقط روی بانک ایزوله `qalam_admin_a00` از طریق مسیر تست اجرا شد؛ بانک واقعی بدون تماس.
+- commit: انجام نشد (طبق دستور، commit فقط با درخواست کاربر).
+
+## 2026-12-16T18:05Z — ADM-002 — فهرست‌برداری کد و شکاف‌ها
+
+- هدف: فهرست کامل مسیرها، endpointها، DTOها، سرویس‌ها، جدول‌ها، مجوزها، اجزای UI و تست‌ها با شاهد و وضعیت.
+- تغییر — ایجاد/ویرایش: `DOCS/admin/API.md`، `DOCS/admin/ACCESS.md`، `DOCS/admin/DATABASE.md`.
+- یافته‌های کلیدی: endpointهای منسوخ `/api/documents` هنوز در ۷ فایل فرانت مصرف زنده دارند؛ صفحه مدیریت منو و صفحه‌های کتاب/لاگ/تنظیمات/سلامت غایب‌اند؛ KPI خانه از حساب جاری می‌آید؛ چاپ مدیر در `localStorage` است؛ AuditLog و کنترل خودارتقایی/آخرین مدیر وجود ندارد؛ دکمه اعلان در `admin-shell.tsx` بی‌عمل است؛ `PrintController` فقط `[Authorize]` عمومی دارد.
+- گام بعد: بستن A00 و ورود به A01.
+
+## 2026-12-16T17:55Z — بستن A00 و ADM-010
+
+- هدف: ثبت نهایی A00 (ADM-000..003 => VERIFIED، افزودن ADM-004) و تطبیق مدل/snapshot/migrationها روی بانک ایزوله.
+- تغییر — ویرایش: `DOCS/admin/TASKS.csv` (۴ ردیف VERIFIED با فایل/آزمون/مدرک، افزودن `ADM-004`)، `DOCS/admin/PROGRESS.md` (بازتولید با اسکریپت)، `TASKS.md` و `STATUS.md` (پیوند کوتاه به گزارش مدیریت)، `DOCS/admin/DATABASE.md`. ایجاد: `DOCS/admin/evidence/ADM-010.md`.
+- خروجی واقعی: `node --test scripts/admin-progress.test.mjs` → 15/15 پاس؛ `node scripts/admin-progress.mjs --check` → `OK — 4/48 VERIFIED (8.3٪)` (پس از آن با تأیید ADM-010 `5/48`).
+- نصب ابزار: `dotnet tool install --tool-path /tmp/qalam-tools/ef dotnet-ef --version 10.0.15` → موفق.
+- خروجی واقعی migration: `dotnet ef migrations has-pending-model-changes` → `No changes have been made to the model since the last migration.` (exit 0)؛ `migrations list --no-connect` → ۱۸ migration؛ `__EFMigrationsHistory` بانک ایزوله → همان ۱۸ ردیف؛ جدول‌ها شامل `OrphanDocumentArchive` (عمدی، حذف فقط در Down).
+- خطا/رفع: پس از بازنشانی runner سرور PostgreSQL با pid مرده و socket lock قدیمی متوقف بود؛ با حذف `/tmp/qalam-tools/pgsock/.s.PGSQL.55432*` و `postmaster.pid` دوباره راه‌اندازی شد (exit 0).
+- تصمیم: ادعای VERIFIED برای ADM-010 بر پایه شواهد واقعی ثبت شد.
+- گام بعد: ADM-011 (طراحی ERD و جدول‌های AuditLog/PrintDefaults/AdminPreference).
+
+## 2026-12-16T20:40Z — A01 — ADM-004، ADM-011..015
+
+- هدف: رفع شکست قبلی هم‌زمانی، طراحی جدول‌های جدید، ساخت ابزار/اسکریپت تکرارپذیر بانک تست، تمرین ارتقا و backup/restore، ایمن‌سازی startup و seed.
+- ADM-004: علت دوم (`FK_Chapters_ChapterRevisions_CurrentRevisionId`) کشف شد؛ `ConcurrencyPostgresTests.cs` اصلاح شد (ذخیرهٔ کاربر پیش از کتاب + ساخت `ChapterRevision` واقعی). خروجی: `--filter ConcurrencyPostgresTests` 3/3 pass؛ کل تست‌ها `118 pass, 0 fail, 0 skip` (exit 0).
+- ADM-011: بخش‌های ۶ و ۷ `DATABASE.md` (ERD قبل/بعد، فرهنگ داده و ایندکس‌های `AuditLogs`، `PrintDefaultVersions`، `AdminPreferences`، نامزدهای ایندکس گزارش، تقدم چاپ) و DEC-008. migration جدید ساخته نشد.
+- ADM-012: پروژهٔ جدید `backend/QalamAkhar.DbTool` (create/migrate/seed/setup/sql) + ارجاع در `QalamAkhar.slnx`؛ `DbInitializer.SeedAsync` جدا شد؛ `scripts/admin-test-db.sh`. خروجی نهایی: `bash scripts/admin-test-db.sh qalam_admin_a04` → OK (counts 1/2/10/7/15/9/18 unchanged after second seed، marker `custom-hash-marker|1|2`). خطای کشف‌شده: اسکریپت اولیه شمارش قبل را پیش از سفارشی‌سازی می‌گرفت و seed جدید مجوز `Custom.Drill` را به Admin هم می‌داد؛ شمارش «قبل» بعد از سفارشی‌سازی و اعطای Admin منتقل شد.
+- ADM-013: `scripts/admin-upgrade-drill.sh`؛ ابزار `psql`/`pg_dump`/`pg_restore` از بستهٔ `postgresql-client-17` + `libpq5` در `/tmp/qalam-tools/pgclient` (DEC-009). خروجی: `UPGRADE DRILL OK` (۱۷ بررسی؛ migrations=18، archive rows=1، hash DOCX ثابت).
+- ADM-014: `StartupDatabasePolicy` + تغییر `Program.cs`؛ رمز اولیهٔ تولیدشده به فایل یک‌بارمصرف با مجوز 600 (بدون چاپ در لاگ)؛ `AppDbContextFactory` وابسته به `ConnectionStrings__Default`؛ تست‌های `StartupDatabasePolicyTests` (5) و `DbInitializerSeedTests` (2)؛ `RUNBOOK.md` بازنویسی شد.
+- ADM-015: `scripts/admin-backup-restore-drill.sh`؛ خروجی: `BACKUP/RESTORE DRILL OK` (backup 0s، restore 1s؛ برابری شمارش/محتوا؛ DOCX و نسخهٔ فصل باز شدند). محدودیت: بدون API زنده/خروجی Word.
+- اسناد/حافظه: `TASKS.csv` شش ردیف VERIFIED شد؛ `PROGRESS.md` بازتولید شد (`OK — 11/48 VERIFIED (22.9٪)`)؛ `evidence/ADM-004..015.md`؛ `DECISIONS.md` (DEC-005..009)؛ `HANDOFF.md` و `DATABASE.md` بخش ۸ به‌روز شد.
+- بررسی‌ها: `node scripts/admin-progress.mjs --check` → OK؛ `node --test scripts/admin-progress.test.mjs` → ۱۵/۱۵ pass؛ `dotnet build` → 0 warning/0 error.
+- commit: انجام نشد (طبق دستور).
+- گام بعد: A02 (ADM-020..023) — حذف وابستگی زندهٔ `/api/documents` و جریان فصل‌محور ویرایشگر.
+
+
+## 2026-12-16 — A02 — ADM-020..023
+
+- هدف: حذف وابستگی زندهٔ `/api/documents`، اتصال ویرایشگر به Books/Chapters، جریان فصل‌محور با کنترل هم‌زمانی، پیشنهاد با revision فصل و آزمون مرورگر با API واقعی.
+- ADM-020: ویرایشگر/دیالوگ نسخه‌ها/پنل پیشنهاد/کشو به API فصل منتقل شدند؛ `chapter-view.ts` ایجاد شد؛ `documents.ts`، `ai-tab.tsx`، `insights-tab.tsx`، `doc-card.tsx`، `use-document-creation.ts` حذف شدند؛ `openBookChunkEditor` حذف شد؛ تب‌های AI/سرقت (بدون سرویس) حذف شدند.
+- ADM-021: ذخیره و بازگردانی با `expectedRevisionId` و تعارض ۴۰۹؛ مقایسه/جایگزینی با نسخهٔ سرور؛ ثبت موقعیت و بازبینی فصل؛ تست‌های Playwright به قرارداد فصل و کوکی `qa_session` به‌روز شدند.
+- ADM-022: `ChapterAnalysisDto.CurrentRevisionId` اضافه شد؛ `AnalyzeAsync` نسخهٔ فعلی را برمی‌گرداند؛ ۵ تست جدید `ChapterServiceTests` (۸/۸ پاس)؛ بررسی کهنگی پیشنهاد سرور و پیام روشن در UI؛ `chapter-view.test.ts` (۸/۸ در `test:editor-ui`).
+- ADM-023: محیط ایزوله `qalam_admin_a02` + API روی 5000 + Next build روی 3000؛ Playwright Chromium در `/tmp` با کتابخانه‌ها/`fonts.conf`؛ `chaptered_book.py`؛ `real-book-api.spec.ts` و `real-book-ownership.spec.ts` بازنویسی و `book-safety.spec.ts` اصلاح شد؛ `backup-restore-ci.sh` به مسیر فصل به‌روز شد.
+- خطا/رفع: (۱) `real-book-api` تست ۲ در خروجی Word ۴۰۹ می‌گرفت چون `HtmlText.FromPlainText` یک `<p>` با `\n\n` خام می‌سازد و TipTap آن را به فاصله تبدیل می‌کرد؛ `chapterHtmlToEditorHtml` اضافه شد و تست واحد گرفت. (۲) ورود دوم در تست با ۴۲۹ محدودکنندهٔ تلاش ورود روبه‌رو شد؛ تست اکنون از همان نشست اول استفاده می‌کند. (۳) `pkill -f` الگوی نام خود فرمان را می‌کشت (خروج ۱-)؛ از pid/الگوی امن استفاده شد.
+- خروجی واقعی: `dotnet test` → 123/123؛ `tsc --noEmit` exit 0؛ `next build` موفق؛ `test:proofreading` 36/36؛ `test:print-templates` 13/13؛ `test:editor-ui` 8/8؛ Playwright: `book-safety` 7 + `real-book-api` 2 + `real-book-ownership` 1 = **10 passed** (50.3s).
+- اسناد: `evidence/ADM-020..023.md`؛ `TASKS.csv` چهار ردیف VERIFIED؛ `PROGRESS.md` بازتولید شد؛ `API.md`، `HANDOFF.md`، `DECISIONS.md` (DEC-010..012) به‌روز شدند.
+- اجرانشده: `password-change.spec.ts` (نیازمند مدیر تازه با MustChangePassword) و `real-book-archive-safety.spec.ts` (نیازمند fixture حجیم واقعی) در این پاس اجرا نشدند.
+- commit: انجام نشد (طبق دستور).
+- گام بعد: A03 (ADM-030..034).

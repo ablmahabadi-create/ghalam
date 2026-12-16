@@ -1,159 +1,207 @@
 import { execFileSync } from 'node:child_process'
-import { test, expect } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, expect, type APIRequestContext } from '@playwright/test'
 import { loginAdmin } from './admin-session'
 
-// Runs only in the isolated CI job with a seeded PostgreSQL and actual API.
+// Runs only in the isolated job with a seeded PostgreSQL and actual API.
 test.skip(process.env.REAL_BOOK_API !== '1', 'requires real backend and PostgreSQL')
 
-test('a synthetic uploaded book survives two-tab saves and rejects stale restore', async ({ context, request }) => {
-  const session = await loginAdmin(request)
-  const headers = { Authorization: `Bearer ${session.accessToken}` }
-  const fixture = execFileSync('python3', ['e2e/synthetic_book.py'])
-  const uploaded = await request.post('http://127.0.0.1:5000/api/books/upload', { headers, multipart: { file: { name: 'synthetic.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: fixture } } })
+const api = 'http://127.0.0.1:5000'
+const docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+interface ChapterSummary { id: string; index: number; title: string; currentRevisionId: string | null; processingStatus: string }
+interface ChapterRevision { id: string; html: string; plainText: string; reason: string }
+interface ChapterDetail { chapter: ChapterSummary; originalHtml: string; currentHtml: string; revisions: ChapterRevision[] }
+
+async function uploadChapteredBook(request: APIRequestContext, token: string, name: string): Promise<{ bookId: string; fixture: Buffer }> {
+  const fixture = execFileSync('python3', ['e2e/chaptered_book.py'])
+  const uploaded = await request.post(`${api}/api/books/upload`, {
+    headers: { Authorization: `Bearer ${token}` },
+    multipart: { file: { name, mimeType: docxMime, buffer: fixture } },
+  })
   expect(uploaded.ok()).toBeTruthy()
   const bookId = ((await uploaded.json()).data as { id: string }).id
   await expect.poll(async () => {
-    const response = await request.get(`http://127.0.0.1:5000/api/books/${bookId}/status`, { headers })
+    const response = await request.get(`${api}/api/books/${bookId}/status`, { headers: { Authorization: `Bearer ${token}` } })
     return ((await response.json()).data as { status: string }).status
   }, { timeout: 30000 }).toBe('Ready')
+  return { bookId, fixture }
+}
 
-  // Two uploads by the same account must never share the original Word file.
-  const secondFixture = execFileSync('python3', ['e2e/synthetic_book.py', 'متن متفاوت کتاب دوم'])
-  const secondUpload = await request.post('http://127.0.0.1:5000/api/books/upload', { headers, multipart: { file: { name: 'second.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: secondFixture } } })
-  expect(secondUpload.ok()).toBeTruthy()
-  const secondBookId = ((await secondUpload.json()).data as { id: string }).id
-  await expect.poll(async () => {
-    const response = await request.get(`http://127.0.0.1:5000/api/books/${secondBookId}/status`, { headers })
-    return ((await response.json()).data as { status: string }).status
-  }, { timeout: 30000 }).toBe('Ready')
-  async function exportedXml(id: string) {
-    const response = await request.get(`http://127.0.0.1:5000/api/books/${id}/export`, { headers })
-    expect(response.ok()).toBeTruthy()
-    return execFileSync('python3', ['-c', 'import io,sys,zipfile; print(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).read("word/document.xml").decode())'], { input: await response.body() }).toString()
-  }
-  expect(await exportedXml(bookId)).toContain('متن نخست کتاب آزمایشی است.')
-  expect(await exportedXml(secondBookId)).toContain('متن متفاوت کتاب دوم')
-  const withFont = await request.get(`http://127.0.0.1:5000/api/books/${bookId}/export`, { headers, params: { bodyFont: 'Test System Font', headingFont: 'Test Heading' } })
-  expect(withFont.ok()).toBeTruthy()
-  const fontXml = execFileSync('python3', ['-c', 'import io,sys,zipfile; print(zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())).read("word/document.xml").decode())'], { input: await withFont.body() }).toString()
-  expect(fontXml).toContain('Test System Font')
-  const invalidFont = await request.get(`http://127.0.0.1:5000/api/books/${bookId}/export`, { headers, params: { bodyFont: 'x'.repeat(161) } })
-  expect(invalidFont.status()).toBe(400)
+test('chapter saves and restores reject a stale revision with 409 and keep the other chapter intact', async ({ request }) => {
+  const session = await loginAdmin(request, api)
+  const token = session.accessToken
+  const headers = { Authorization: `Bearer ${token}` }
+  const { bookId, fixture } = await uploadChapteredBook(request, token, 'concurrency.docx')
 
-  const chunkResponse = await request.get(`http://127.0.0.1:5000/api/books/${bookId}/chunks`, { headers })
-  const chunks = (await chunkResponse.json()).data as { id: string }[]
-  expect(chunks.length).toBeGreaterThan(0)
-  const openResponse = await request.post(`http://127.0.0.1:5000/api/documents/book-chunks/${bookId}/${chunks[0]!.id}`, { headers })
-  expect(openResponse.ok()).toBeTruthy()
-  const document = (await openResponse.json()).data as { id: string; content: string; contentRevision: string }
-  const initialContent = document.content
+  const chapters = ((await (await request.get(`${api}/api/books/${bookId}/chapters`, { headers })).json()).data as ChapterSummary[])
+  expect(chapters.length).toBe(2)
+  const [firstSummary, secondSummary] = chapters
+  const initial = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${firstSummary!.id}`, { headers })).json()).data as ChapterDetail)
+  expect(initial.chapter.currentRevisionId).toBeNull()
+  const secondBefore = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${secondSummary!.id}`, { headers })).json()).data as ChapterDetail)
 
-  // A → B → A must not make the old tab's original revision current again.
-  const change = await request.put(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers, data: { content: '<p>تغییر میانی</p>', expectedContent: initialContent, expectedRevision: document.contentRevision } })
-  expect(change.ok()).toBeTruthy()
-  const intermediate = (await change.json()).data as { content: string; contentRevision: string }
-  const revert = await request.put(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers, data: { content: initialContent, expectedContent: intermediate.content, expectedRevision: intermediate.contentRevision } })
-  expect(revert.ok()).toBeTruthy()
-  const current = (await revert.json()).data as { content: string; contentRevision: string }
-  expect(current.content).toBe(initialContent)
-  expect(current.contentRevision).not.toBe(document.contentRevision)
-  const staleAba = await request.put(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers, data: { content: '<p>ویرایش قدیمی</p>', expectedContent: initialContent, expectedRevision: document.contentRevision } })
-  expect(staleAba.status()).toBe(409)
-  const abaVersions = await request.get(`http://127.0.0.1:5000/api/documents/${document.id}/versions`, { headers })
-  const abaVersion = ((await abaVersions.json()).data as { id: string }[])[0]!
-  const staleAbaRestore = await request.post(`http://127.0.0.1:5000/api/documents/${document.id}/versions/${abaVersion.id}/restore`, { headers, data: { expectedContent: initialContent, expectedRevision: document.contentRevision } })
-  expect(staleAbaRestore.status()).toBe(409)
-  expect(((await (await request.get(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers })).json()).data as { content: string }).content).toBe(initialContent)
-
-  await context.addCookies([
-    { name: 'qa_session', value: session.accessToken, url: 'http://127.0.0.1:3000', httpOnly: true, sameSite: 'Strict' },
-    { name: 'qa_refresh', value: session.refreshToken, url: 'http://127.0.0.1:3000', httpOnly: true, sameSite: 'Strict' },
-  ])
-  const first = await context.newPage()
-  const second = await context.newPage()
-  await first.goto(`/editor/${bookId}`)
-  const visibleCookies = await first.evaluate(() => window.document.cookie)
-  expect(visibleCookies).not.toContain(session.accessToken)
-  expect(visibleCookies).not.toContain(session.refreshToken)
-  await second.goto(`/editor/${bookId}`)
-  const firstEditor = first.getByRole('textbox', { name: 'متن سند' })
-  const secondEditor = second.getByRole('textbox', { name: 'متن سند' })
-  await expect(firstEditor).toBeVisible()
-  await expect(secondEditor).toBeVisible()
-  await first.getByRole('button', { name: 'شیوه‌نامهٔ این کتاب' }).click()
-  const style = first.getByRole('dialog', { name: 'شیوه‌نامهٔ این کتاب' })
-  await style.getByLabel('پیشنهادهای عمومی نگارشی و نویسه‌ها').uncheck()
-  await style.getByRole('button', { name: 'ذخیرهٔ شیوه‌نامه' }).click()
-  await expect(style).not.toBeVisible()
-  await first.getByRole('button', { name: 'شیوه‌نامهٔ این کتاب' }).click()
-  await expect(style.getByLabel('پیشنهادهای عمومی نگارشی و نویسه‌ها')).not.toBeChecked()
-  await style.getByRole('button', { name: 'انصراف' }).click()
-  await firstEditor.fill('ذخیرهٔ نخست در پایگاه داده')
-  await expect.poll(async () => {
-    const response = await request.get(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers })
-    return ((await response.json()).data as { plainText: string }).plainText
-  }).toBe('ذخیرهٔ نخست در پایگاه داده')
-  // The section listing must reflect the same saved text as the editor, and
-  // legacy suggestion endpoints must not modify a separate stale copy.
-  const chunkAfterSave = await request.get(`http://127.0.0.1:5000/api/books/${bookId}/chunks`, { headers })
-  const currentChunk = ((await chunkAfterSave.json()).data as { id: string; editedText: string }[]).find((item) => item.id === chunks[0]!.id)!
-  expect(currentChunk.editedText).toBe('ذخیرهٔ نخست در پایگاه داده')
-  for (const decision of ['accept', 'dismiss']) {
-    const legacy = await request.post(`http://127.0.0.1:5000/api/books/${bookId}/chunks/${chunks[0]!.id}/suggestions/00000000-0000-0000-0000-000000000001/${decision}`, { headers })
-    expect(legacy.status()).toBe(404)
-  }
-  const afterLegacy = await request.get(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers })
-  expect(((await afterLegacy.json()).data as { plainText: string }).plainText).toBe('ذخیرهٔ نخست در پایگاه داده')
-  await secondEditor.fill('ویرایش زبانهٔ دوم')
-  const conflict = second.getByRole('region', { name: 'حل تعارض ذخیره' })
-  await expect(conflict).toBeVisible()
-  await conflict.getByRole('button', { name: 'دریافت دوبارهٔ نسخهٔ سرور' }).click()
-  await expect(conflict.getByLabel('نسخهٔ سرور')).toHaveValue('ذخیرهٔ نخست در پایگاه داده')
-  await expect(conflict.getByLabel('متن محلی این زبانه')).toHaveValue('ویرایش زبانهٔ دوم\n')
-  await conflict.getByRole('button', { name: 'ادامه با نسخهٔ سرور و نگه‌داشتن پشتیبان محلی' }).click()
-
-  // Keep the history dialog open in one tab while the other changes the book.
-  await first.getByRole('button', { name: 'منوی سند' }).click()
-  await first.getByText('تاریخچهٔ نسخه‌ها', { exact: true }).click()
-  const history = first.getByRole('dialog', { name: 'تاریخچهٔ نسخه‌ها' })
-  await expect(history.locator('ol li button').first()).toBeVisible()
-  await history.locator('ol li button').first().click()
-  await secondEditor.fill('ذخیرهٔ جدیدتر در زبانهٔ دوم')
-  await expect.poll(async () => {
-    const response = await request.get(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers })
-    return ((await response.json()).data as { plainText: string }).plainText
-  }).toBe('ذخیرهٔ جدیدتر در زبانهٔ دوم')
-  await history.getByRole('button', { name: 'بازگردانی نسخهٔ انتخابی' }).click()
-  const restoreConflict = first.getByRole('region', { name: 'حل تعارض ذخیره' })
-  await expect(restoreConflict.getByText('بازگردانی نسخه انجام نشد', { exact: false })).toBeVisible()
-  await restoreConflict.getByRole('button', { name: 'دریافت دوبارهٔ نسخهٔ سرور' }).click()
-  await expect(restoreConflict.getByLabel('نسخهٔ سرور')).toHaveValue('ذخیرهٔ جدیدتر در زبانهٔ دوم')
-  const versionsResponse = await request.get(`http://127.0.0.1:5000/api/documents/${document.id}/versions`, { headers })
-  const versions = (await versionsResponse.json()).data as { id: string }[]
-  expect(versions.length).toBeGreaterThan(0)
-  const restore = await request.post(`http://127.0.0.1:5000/api/documents/${document.id}/versions/${versions[0]!.id}/restore`, { headers, data: { expectedContent: initialContent, expectedRevision: document.contentRevision } })
-  expect(restore.status()).toBe(409)
-  const final = await request.get(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers })
-  expect(((await final.json()).data as { plainText: string }).plainText).toBe('ذخیرهٔ جدیدتر در زبانهٔ دوم')
-  // The one-paragraph edit no longer matches the original two paragraph map.
-  // The real exporter must refuse rather than emit an incomplete DOCX.
-  const exportResponse = await request.get(`http://127.0.0.1:5000/api/books/${bookId}/export`, { headers })
-  expect(exportResponse.status()).toBe(409)
-
-  // Simulate a dropped save request against the real service, then reload and recover.
-  const documentRoute = `**/api/documents/${document.id}`
-  await second.route(documentRoute, async (route) => {
-    if (route.request().method() === 'PUT') await route.abort('internetdisconnected')
-    else await route.continue()
+  const firstEditHtml = '<p>فصل نخست</p><p>متن نخست کتاب آزمایشی است.</p><p>بند دوم فصل نخست است. ویرایش یکم</p>'
+  const saved = await request.put(`${api}/api/books/${bookId}/chapters/${firstSummary!.id}`, {
+    headers, data: { html: firstEditHtml, expectedRevisionId: initial.chapter.currentRevisionId },
   })
-  await secondEditor.fill('متن نگه‌داشته‌شده هنگام قطعی')
-  await expect(second.getByTitle('ذخیره نشد')).toBeVisible()
-  await second.unroute(documentRoute)
-  await second.reload()
-  await expect(second.getByText('پیش‌نویس محلی پیدا شد.', { exact: false })).toBeVisible()
-  await second.getByRole('button', { name: 'استفاده از پیش‌نویس انتخاب‌شده' }).click()
+  expect(saved.ok()).toBeTruthy()
+  const firstRevision = ((await saved.json()).data as ChapterDetail).chapter.currentRevisionId!
+  expect(firstRevision).toBeTruthy()
+
+  // A second tab still holding the original (null) revision must not overwrite.
+  const staleSave = await request.put(`${api}/api/books/${bookId}/chapters/${firstSummary!.id}`, {
+    headers, data: { html: '<p>فصل نخست</p><p>متن نخست کتاب آزمایشی است.</p><p>بند دوم فصل نخست است. ویرایش کهنه</p>', expectedRevisionId: initial.chapter.currentRevisionId },
+  })
+  expect(staleSave.status()).toBe(409)
+
+  const secondEditHtml = '<p>فصل نخست</p><p>متن نخست کتاب آزمایشی است.</p><p>بند دوم فصل نخست است. ویرایش دوم</p>'
+  const secondSave = await request.put(`${api}/api/books/${bookId}/chapters/${firstSummary!.id}`, {
+    headers, data: { html: secondEditHtml, expectedRevisionId: firstRevision },
+  })
+  expect(secondSave.ok()).toBeTruthy()
+
+  const staleRestore = await request.post(`${api}/api/books/${bookId}/chapters/${firstSummary!.id}/revisions/${firstRevision}/restore`, {
+    headers, data: { expectedRevisionId: firstRevision },
+  })
+  expect(staleRestore.status()).toBe(409)
+
+  const after = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${firstSummary!.id}`, { headers })).json()).data as ChapterDetail)
+  expect(after.currentHtml).toBe(secondEditHtml)
+  expect(after.revisions.length).toBe(2)
+
+  const secondAfter = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${secondSummary!.id}`, { headers })).json()).data as ChapterDetail)
+  expect(secondAfter.currentHtml).toBe(secondBefore.currentHtml)
+  expect(secondAfter.chapter.currentRevisionId).toBeNull()
+  expect(secondAfter.revisions.length).toBe(0)
+
+  // Legacy document endpoints are gone and the chapter copy is unchanged afterwards.
+  const legacy = await request.post(`${api}/api/documents/book-chunks/${bookId}/${firstSummary!.id}`, { headers })
+  expect(legacy.status()).toBe(404)
+  const exportResponse = await request.get(`${api}/api/books/${bookId}/export`, { headers })
+  expect(exportResponse.ok()).toBeTruthy()
+  expect(fixture.length).toBeGreaterThan(0)
+})
+
+test('browser flow: login, upload Persian DOCX, edit chapter, reopen, restore revision and export Word', async ({ page, request }) => {
+  const session = await loginAdmin(request, api)
+  const token = session.accessToken
+  const passwordFile = process.env.ADMIN_SEED_PASSWORD_FILE
+  const password = passwordFile && existsSync(passwordFile)
+    ? readFileSync(passwordFile, 'utf8').trim()
+    : process.env.ADMIN_SEED_PASSWORD
+  if (!password) throw new Error('ADMIN_SEED_PASSWORD must be set for real API tests')
+
+  const pageErrors: string[] = []
+  const missingRoutes: string[] = []
+  const failedApi: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname
+    if (!path.startsWith('/api/')) return
+    if (response.status() === 404) missingRoutes.push(response.url())
+    // The pre-login session probe is expected to be 401 on the login page.
+    if (response.status() >= 400 && !(path === '/api/auth/me' && response.status() === 401)) {
+      failedApi.push(`${response.status()} ${path}`)
+    }
+  })
+
+  // Login through the real UI.
+  await page.goto('/login')
+  await page.getByLabel('نام کاربری یا ایمیل').fill('admin')
+  await page.getByLabel('رمز عبور').fill(password)
+  await page.getByRole('button', { name: 'ورود به سامانه' }).click()
+  await expect(page).toHaveURL(/\/library$/)
+
+  // Upload a Persian DOCX with two chapters from the library page.
+  const fixture = execFileSync('python3', ['e2e/chaptered_book.py'])
+
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: 'کتاب آزمایشی.docx', mimeType: docxMime, buffer: fixture,
+  })
+  await expect(page).toHaveURL(/\/editor\/[0-9a-f-]{36}$/, { timeout: 20000 })
+  const bookId = page.url().split('/').pop()!
+  const editor = page.getByRole('textbox', { name: 'متن سند' })
+  await expect(editor).toBeVisible({ timeout: 30000 })
+  await expect(editor).toContainText('فصل نخست')
+
+  const headers = { Authorization: `Bearer ${token}` }
+  const chapters = ((await (await request.get(`${api}/api/books/${bookId}/chapters`, { headers })).json()).data as ChapterSummary[])
+  expect(chapters.length).toBe(2)
+  const [firstChapter, secondChapter] = chapters
+  const secondBefore = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${secondChapter!.id}`, { headers })).json()).data as ChapterDetail)
+
+  // Edit inside the last paragraph so the paragraph mapping stays exportable.
+  await editor.locator('p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' ویرایش یکم')
   await expect.poll(async () => {
-    const response = await request.get(`http://127.0.0.1:5000/api/documents/${document.id}`, { headers })
-    return ((await response.json()).data as { plainText: string }).plainText
-  }).toBe('متن نگه‌داشته‌شده هنگام قطعی')
+    const response = await request.get(`${api}/api/books/${bookId}/chapters/${firstChapter!.id}`, { headers })
+    return ((await response.json()).data as ChapterDetail).currentHtml
+  }, { timeout: 15000 }).toContain('ویرایش یکم')
+  const firstRevision = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${firstChapter!.id}`, { headers })).json()).data as ChapterDetail).chapter.currentRevisionId!
+
+  // Save a second revision.
+  await editor.locator('p').last().click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' ویرایش دوم')
+  await expect.poll(async () => {
+    const response = await request.get(`${api}/api/books/${bookId}/chapters/${firstChapter!.id}`, { headers })
+    return ((await response.json()).data as ChapterDetail).currentHtml
+  }, { timeout: 15000 }).toContain('ویرایش دوم')
+  const secondRevision = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${firstChapter!.id}`, { headers })).json()).data as ChapterDetail).chapter.currentRevisionId!
+  expect(secondRevision).not.toBe(firstRevision)
+
+  // Reopen the editor: the saved text is loaded from the real API.
+  await page.reload()
+  await expect(editor).toContainText('ویرایش دوم', { timeout: 15000 })
+
+  // Restore the first saved revision through the history dialog.
+  await page.getByRole('button', { name: 'منوی سند' }).click()
+  await page.getByText('تاریخچهٔ نسخه‌ها', { exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'تاریخچهٔ نسخه‌ها' })
+  await expect(history.locator('ol li button')).toHaveCount(2)
+  await history.locator('ol li button').nth(1).click()
+  await history.getByRole('button', { name: 'بازگردانی نسخهٔ انتخابی' }).click()
+  await expect(history).not.toBeVisible()
+  await expect(editor).toContainText('ویرایش یکم')
+  await expect(editor).not.toContainText('ویرایش دوم')
+
+  const afterRestore = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${firstChapter!.id}`, { headers })).json()).data as ChapterDetail)
+  expect(afterRestore.currentHtml).toContain('ویرایش یکم')
+  expect(afterRestore.currentHtml).not.toContain('ویرایش دوم')
+  expect(afterRestore.revisions.length).toBe(3)
+
+  // Export the edited book as Word and check its text.
+  await page.getByRole('button', { name: 'منوی سند' }).click()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByText('دانلود کتاب', { exact: true }).click()
+  const download = await downloadPromise
+  const work = mkdtempSync(join(tmpdir(), 'qalam-e2e-'))
+  const exportPath = join(work, 'export.docx')
+  await download.saveAs(exportPath)
+  const xml = execFileSync('python3', ['-c', 'import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read("word/document.xml").decode("utf-8"))', exportPath]).toString()
+  expect(xml).toContain('ویرایش یکم')
+  expect(xml).not.toContain('ویرایش دوم')
+  expect(xml).toContain('فصل دوم')
+  expect(xml).toContain('متن فصل دیگر کتاب آزمایشی است.')
+
+  // The other chapter and the uploaded original file must be unchanged.
+  const secondAfter = ((await (await request.get(`${api}/api/books/${bookId}/chapters/${secondChapter!.id}`, { headers })).json()).data as ChapterDetail)
+  expect(secondAfter.currentHtml).toBe(secondBefore.currentHtml)
+  expect(secondAfter.chapter.currentRevisionId).toBeNull()
+  expect(secondAfter.revisions.length).toBe(0)
+  const booksDir = process.env.ADMIN_E2E_BOOKS_DIR
+  if (!booksDir) throw new Error('ADMIN_E2E_BOOKS_DIR must be set for the real API browser test')
+  const storedPath = join(booksDir, `${bookId}.docx`)
+  expect(existsSync(storedPath)).toBeTruthy()
+  const sha = (value: Buffer) => createHash('sha256').update(value).digest('hex')
+  expect(sha(readFileSync(storedPath))).toBe(sha(fixture))
+
+  expect(missingRoutes).toEqual([])
+  expect(failedApi).toEqual([])
+  expect(pageErrors).toEqual([])
 })

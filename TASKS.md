@@ -17,6 +17,12 @@
 
 فازهای ۸ تا ۱۰ هنگام رسیدن به آن‌ها به این جدول افزوده می‌شوند.
 
+## مأموریت پنل مدیریت و پایگاه داده
+
+- ردیابی مستقل A00 تا A09 در [DOCS/admin/TASKS.csv](DOCS/admin/TASKS.csv) و گزارش خوانا در [DOCS/admin/PROGRESS.md](DOCS/admin/PROGRESS.md) است.
+- نقطه ادامه: [DOCS/admin/HANDOFF.md](DOCS/admin/HANDOFF.md) — دستور اجرایی: [DOCS/admin/ADMIN_MASTER.md](DOCS/admin/ADMIN_MASTER.md).
+- به‌روزرسانی A02 (ADM-020..023): ویرایشگر فقط‌کتاب و فصل‌محور شد؛ گزارش: [DOCS/admin/PROGRESS.md](DOCS/admin/PROGRESS.md) و شواهد در `DOCS/admin/evidence/`.
+
 ## فاز ۰: نظم مخزن (`phase/00-repo-hygiene`)
 
 - [x] 0.1 `package.json` ریشه با husky

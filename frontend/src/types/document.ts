@@ -24,28 +24,22 @@ export interface DocumentSuggestion {
   originalText: string
   suggestedText: string
   explanation: string
+  /** نسخهٔ فصلی که پیشنهاد سرور برای آن ساخته شده است. */
+  revisionId?: string | null
+  /** local = بررسی محلی مرورگر؛ server = پیشنهاد ذخیره‌شده در سرور. */
+  source?: 'local' | 'server'
+  /** فقط برای پیشنهاد سرور: برای نسخهٔ فعلی فصل نیست. */
+  stale?: boolean
 }
 
-/** اهداف نگارشی سند. */
+/** اهداف نگارشی (فقط ترجیح محلی ویرایشگر). */
 export interface DocumentGoals {
   audience: string | null
   tone: string | null
   format: string | null
 }
 
-/** کارت فهرست اسناد. */
-export interface DocumentSummary {
-  id: string
-  title: string
-  preview: string
-  wordCount: number
-  overallScore: number
-  createdAt: string
-  updatedAt: string
-  deletedAt: string | null
-}
-
-/** جزئیات کامل سند. */
+/** شکل مشترک ویرایشگر برای محتوای یک فصل. */
 export interface DocumentDetail {
   id: string
   title: string
@@ -79,81 +73,3 @@ export interface AnalysisMetrics {
   longSentences: number
   lexicalDiversity: number
 }
-
-/** پاسخ کامل تحلیل. */
-export interface AnalysisResult {
-  documentId: string
-  overallScore: number
-  categories: CategoryScore[]
-  metrics: AnalysisMetrics
-  suggestions: DocumentSuggestion[]
-  analyzedAt: string
-}
-
-/** پاسخ پذیرش یا رد پیشنهاد. */
-export interface SuggestionDecision {
-  suggestion: DocumentSuggestion
-  overallScore: number
-  suggestions: DocumentSuggestion[]
-}
-
-/** نسخهٔ تاریخی سند. */
-export interface DocumentVersionSummary {
-  id: string
-  documentId: string
-  documentTitle: string
-  versionNumber: number
-  wordCount: number
-  overallScore: number
-  changeNote: string | null
-  createdAt: string
-}
-
-/** محتوای کامل یک نسخه. */
-export interface DocumentVersionDetail extends DocumentVersionSummary {
-  title: string
-  content: string
-  plainText: string
-}
-
-/** پاسخ بازنویسی. */
-export interface RewriteResult {
-  mode: string
-  originalText: string
-  rewrittenText: string
-  appliedChanges: number
-  provider: string
-  note: string
-}
-
-/** یک تطابق متنی با سند دیگر. */
-export interface SimilarityMatch {
-  documentId: string
-  title: string
-  similarity: number
-}
-
-/** عامل مؤثر در سنجهٔ متن ماشینی. */
-export interface AiFactor {
-  key: string
-  label: string
-  value: number
-  description: string
-}
-
-/** نتیجهٔ تب سرقت ادبی و هوش مصنوعی. */
-export interface InsightsResult {
-  similarity: {
-    matches: SimilarityMatch[]
-    note: string
-  }
-  aiDetection: {
-    score: number
-    label: string
-    note: string
-    factors: AiFactor[]
-  }
-}
-
-/** حالت‌های بازنویسی. */
-export type RewriteMode = 'improve' | 'formal' | 'concise' | 'summarize'

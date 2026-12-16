@@ -8,11 +8,11 @@ import { DocumentEditor } from '@/components/editor/document-editor'
 import { EmptyState } from '@/components/docs/empty-state'
 import { qBtn } from '@/components/docs/ui'
 import { isBookProcessing, BOOK_STATUS_LABEL } from '@/features/books/status'
-import { getBookChunks, getBookStatus, openBookChunkEditor, updateBookProgress } from '@/lib/api/books'
+import { getChapter, getChapters, getBookStatus, updateBookProgress } from '@/lib/api/books'
 import { ApiError } from '@/lib/api/client'
-import { getDocument } from '@/lib/api/documents'
+import { chapterToChunk, chapterToDocument } from '@/lib/editor/chapter-view'
 import { faNumber } from '@/lib/documents/format'
-import type { BookChunk, BookStatus } from '@/types/book'
+import type { BookStatus, ChapterDetail, ChapterSummary } from '@/types/book'
 import type { DocumentDetail } from '@/types/document'
 
 export default function EditorPage() {
@@ -22,8 +22,8 @@ export default function EditorPage() {
 
 function EditorWorkspace({ id }: { id: string }) {
   const [book, setBook] = useState<BookStatus | null>(null)
-  const [chunks, setChunks] = useState<BookChunk[]>([])
-  const [chunkIndex, setChunkIndex] = useState(0)
+  const [chapters, setChapters] = useState<ChapterSummary[]>([])
+  const [chapterIndex, setChapterIndex] = useState(0)
   const [draft, setDraft] = useState<DocumentDetail | null>(null)
   const [revision, setRevision] = useState(0)
   const [attempt, setAttempt] = useState(0)
@@ -41,10 +41,10 @@ function EditorWorkspace({ id }: { id: string }) {
         try {
           status = await getBookStatus(id)
         } catch (cause) {
-          if (!(cause instanceof ApiError) || cause.status !== 404) throw cause
-          const legacy = await getDocument(id)
-          if (!cancelled) setDraft(legacy)
-          return
+          if (cause instanceof ApiError && cause.status === 404) {
+            throw new Error('کتاب موردنظر پیدا نشد؛ ممکن است این پیوند قدیمی یا متعلق به حساب دیگری باشد.')
+          }
+          throw cause
         }
 
         if (cancelled) return
@@ -55,21 +55,21 @@ function EditorWorkspace({ id }: { id: string }) {
         }
         if (status.status !== 'Ready') return
 
-        const list = await getBookChunks(id)
-        const chapterIndex = status.lastOpenedChapterId
-          ? list.findIndex((chunk) => chunk.chapterId === status.lastOpenedChapterId)
-          : -1
-        const first = chapterIndex >= 0 ? chapterIndex : list.findIndex((chunk) => chunk.chunkIndex === status.lastEditedChunkIndex)
-        const index = Math.max(0, first)
-        const selected = list[index]
-        if (!selected) throw new Error('این کتاب بخشی برای ویرایش ندارد.')
+        const list = await getChapters(id)
         if (cancelled) return
+        if (list.length === 0) throw new Error('این کتاب بخشی برای ویرایش ندارد.')
 
-        const initial = await openBookChunkEditor(status.id, selected.id)
+        const openedIndex = status.lastOpenedChapterId
+          ? list.findIndex((chapter) => chapter.id === status.lastOpenedChapterId)
+          : -1
+        const editedIndex = list.findIndex((chapter) => chapter.index === status.lastEditedChunkIndex)
+        const index = openedIndex >= 0 ? openedIndex : Math.max(0, editedIndex)
+        const selected = list[index] ?? list[0]!
+        const initial = await getChapter(status.id, selected.id)
         if (cancelled) return
-        setChunks(list)
-        setChunkIndex(index)
-        setDraft(initial)
+        setChapters(list)
+        setChapterIndex(index)
+        setDraft(chapterToDocument(initial, status.title))
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : 'بازکردن ویرایشگر ناموفق بود.')
       }
@@ -82,34 +82,34 @@ function EditorWorkspace({ id }: { id: string }) {
     }
   }, [attempt, id])
 
-  async function selectChunk(index: number, save: () => Promise<boolean>) {
-    const selected = chunks[index]
-    if (!book || !selected || index === chunkIndex || switching || markingReview) return
+  async function selectChapter(index: number, save: () => Promise<boolean>) {
+    const selected = chapters[index]
+    if (!book || !selected || index === chapterIndex || switching || markingReview) return
     setSwitching(true)
     setError(null)
     try {
       if (!(await save())) return
-      const next = await openBookChunkEditor(book.id, selected.id)
-      await updateBookProgress(book.id, selected.chunkIndex)
-      setChunkIndex(index)
-      setDraft(next)
+      const next = await getChapter(book.id, selected.id)
+      await updateBookProgress(book.id, selected.index)
+      setChapterIndex(index)
+      setDraft(chapterToDocument(next, book.title))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'بازکردن بخش ناموفق بود.')
+      setError(cause instanceof Error ? cause.message : 'بازکردن فصل ناموفق بود.')
     } finally {
       setSwitching(false)
     }
   }
 
   async function markReview(save: () => Promise<boolean>) {
-    const current = chunks[chunkIndex]
+    const current = chapters[chapterIndex]
     if (!book || !current || switching || markingReview) return
     setMarkingReview(true)
     setError(null)
     try {
       if (!(await save())) return
       const isReviewed = !current.isReviewed
-      await updateBookProgress(book.id, current.chunkIndex, isReviewed)
-      setChunks((items) => items.map((item) => item.id === current.id ? { ...item, isReviewed } : item))
+      await updateBookProgress(book.id, current.index, isReviewed)
+      setChapters((items) => items.map((item) => item.id === current.id ? { ...item, isReviewed } : item))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'ثبت وضعیت بازبینی ناموفق بود.')
     } finally {
@@ -117,72 +117,80 @@ function EditorWorkspace({ id }: { id: string }) {
     }
   }
 
-  const reviewedCount = chunks.filter((chunk) => chunk.isReviewed).length
-  const reviewPercent = chunks.length ? Math.floor(reviewedCount * 100 / chunks.length) : 0
+  function handleRestored(restored: ChapterDetail) {
+    if (!book) return
+    setChapters((items) => items.map((item) => item.id === restored.chapter.id ? restored.chapter : item))
+    setDraft(chapterToDocument(restored, book.title))
+    setRevision((value) => value + 1)
+  }
 
-  if (draft) {
+  const reviewedCount = chapters.filter((chapter) => chapter.isReviewed).length
+  const reviewPercent = chapters.length ? Math.floor(reviewedCount * 100 / chapters.length) : 0
+  const currentChapter = chapters[chapterIndex]
+
+  if (draft && book) {
     return (
       <DocumentEditor
         key={`${draft.id}:${revision}`}
         initial={draft}
-        book={book ?? undefined}
-        bookChunk={chunks[chunkIndex]}
-        resumePosition={book && book.lastEditedChunkIndex === chunks[chunkIndex]?.chunkIndex
+        book={{ id: book.id, title: book.title }}
+        chapterId={draft.id}
+        bookChunk={currentChapter ? chapterToChunk(currentChapter) : undefined}
+        resumePosition={book.lastEditedChunkIndex === currentChapter?.index
           ? { cursorOffset: book.editorCursorOffset ?? 0, scrollRatio: book.editorScrollRatio ?? 0 }
           : undefined}
-        onBookChunkChange={(updated) => setChunks((items) => items.map((item) => item.id === updated.id ? updated : item))}
-        onRestore={(restored) => {
-          setDraft(restored)
-          setRevision((value) => value + 1)
-        }}
-        renderNavigation={book ? (save) => (
-          <nav aria-label="پیمایش بخش‌های کتاب" aria-busy={switching} dir="rtl" className="q-no-print shrink-0 border-b border-q-line bg-q-surface px-3 py-2 sm:px-6">
+        onBookChunkChange={(updated) => setChapters((items) => items.map((item) => item.id === updated.id
+          ? { ...item, title: updated.chapterTitle, isReviewed: updated.isReviewed }
+          : item))}
+        onRestore={handleRestored}
+        renderNavigation={(save) => (
+          <nav aria-label="پیمایش فصل‌های کتاب" aria-busy={switching} dir="rtl" className="q-no-print shrink-0 border-b border-q-line bg-q-surface px-3 py-2 sm:px-6">
             <div className="mx-auto flex max-w-4xl items-center gap-2 sm:gap-3">
               <div className="flex shrink-0 items-center divide-x divide-x-reverse divide-q-line overflow-hidden rounded-lg border border-q-line bg-q-hover">
-                <button type="button" aria-label="بخش قبلی" title="بخش قبلی"
+                <button type="button" aria-label="فصل قبلی" title="فصل قبلی"
                   className="inline-flex size-11 items-center justify-center text-q-ink hover:bg-q-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-q-brand disabled:opacity-35"
-                  disabled={switching || chunkIndex === 0} onClick={() => void selectChunk(chunkIndex - 1, save)}>
+                  disabled={switching || chapterIndex === 0} onClick={() => void selectChapter(chapterIndex - 1, save)}>
                   <ChevronRight aria-hidden="true" className="size-5" />
                 </button>
-                <button type="button" aria-label="بخش بعدی" title="بخش بعدی"
+                <button type="button" aria-label="فصل بعدی" title="فصل بعدی"
                   className="inline-flex size-11 items-center justify-center text-q-ink hover:bg-q-surface focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-q-brand disabled:opacity-35"
-                  disabled={switching || chunkIndex >= chunks.length - 1} onClick={() => void selectChunk(chunkIndex + 1, save)}>
+                  disabled={switching || chapterIndex >= chapters.length - 1} onClick={() => void selectChapter(chapterIndex + 1, save)}>
                   <ChevronLeft aria-hidden="true" className="size-5" />
                 </button>
               </div>
               <div className="min-w-0 max-w-72 flex-1">
                 <select
-                  aria-label="رفتن به بخش"
+                  aria-label="رفتن به فصل"
                   className="h-11 w-full truncate rounded-lg border border-q-line bg-q-surface px-2 text-xs font-medium text-q-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-q-brand sm:px-3 sm:text-sm"
-                  value={chunkIndex}
+                  value={chapterIndex}
                   disabled={switching}
-                  onChange={(event) => void selectChunk(Number(event.target.value), save)}
+                  onChange={(event) => void selectChapter(Number(event.target.value), save)}
                 >
-                  {chunks.map((chunk, index) => (
-                    <option key={chunk.id} value={index}>
-                      {chunk.isReviewed ? '✓ ' : ''}بخش {faNumber(index + 1)} از {faNumber(chunks.length)} · {chunk.chapterTitle || 'بدون عنوان'}
+                  {chapters.map((chapter, index) => (
+                    <option key={chapter.id} value={index}>
+                      {chapter.isReviewed ? '✓ ' : ''}فصل {faNumber(index + 1)} از {faNumber(chapters.length)} · {chapter.title || 'بدون عنوان'}
                     </option>
                   ))}
                 </select>
               </div>
               <span role="status" className="flex size-5 shrink-0 items-center justify-center">
-                {switching && <Loader2 className="size-4 animate-spin text-q-brand motion-reduce:animate-none" aria-label="در حال بازکردن بخش" />}
+                {switching && <Loader2 className="size-4 animate-spin text-q-brand motion-reduce:animate-none" aria-label="در حال بازکردن فصل" />}
               </span>
             </div>
             <div className="mx-auto mt-2 flex max-w-4xl flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-q-soft">
-                <label htmlFor="book-review-progress">بازبینی کتاب: {faNumber(reviewPercent)}٪ ({faNumber(reviewedCount)} از {faNumber(chunks.length)} بخش)</label>
-                <progress id="book-review-progress" value={reviewedCount} max={chunks.length || 1} className="h-2 w-20 accent-q-brand sm:w-28" />
+                <label htmlFor="book-review-progress">بازبینی کتاب: {faNumber(reviewPercent)}٪ ({faNumber(reviewedCount)} از {faNumber(chapters.length)} فصل)</label>
+                <progress id="book-review-progress" value={reviewedCount} max={chapters.length || 1} className="h-2 w-20 accent-q-brand sm:w-28" />
               </div>
-              <button type="button" disabled={switching || markingReview} aria-pressed={Boolean(chunks[chunkIndex]?.isReviewed)}
+              <button type="button" disabled={switching || markingReview} aria-pressed={Boolean(currentChapter?.isReviewed)}
                 className="min-h-10 rounded-lg border border-q-line bg-q-hover px-3 text-xs font-semibold text-q-ink disabled:opacity-50"
                 onClick={() => void markReview(save)}>
-                {markingReview ? 'در حال ثبت…' : chunks[chunkIndex]?.isReviewed ? 'بازبینی کامل شد ✓' : 'اتمام بازبینی این بخش'}
+                {markingReview ? 'در حال ثبت…' : currentChapter?.isReviewed ? 'بازبینی کامل شد ✓' : 'اتمام بازبینی این فصل'}
               </button>
             </div>
             {error && <p role="alert" className="mt-2 text-xs text-q-correctness">{error}</p>}
           </nav>
-        ) : undefined}
+        )}
       />
     )
   }

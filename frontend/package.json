@@ -9,7 +9,7 @@
     "lint": "next lint",
     "test:proofreading": "node --import tsx --test src/lib/proofreading/virastar.test.ts src/lib/proofreading/compound-words.test.ts src/lib/proofreading/book-proofreading.test.ts src/lib/proofreading/evaluate-reference.test.ts src/lib/books/text-map.test.ts src/lib/books/book-editor-safety.test.ts src/lib/proofreading/book-style-guide.test.ts",
     "test:print-templates": "node --import tsx --test src/lib/print/__tests__/templates.test.ts src/lib/print/__tests__/preview-security.test.ts src/lib/print/__tests__/fonts.test.tsx src/lib/print/__tests__/word-font.test.ts",
-    "test:editor-ui": "node --import tsx --test src/components/editor/versions-dialog.test.tsx src/components/editor/book-style-guide-dialog.test.tsx src/components/editor/suggestion-card.test.tsx",
+    "test:editor-ui": "node --import tsx --test src/components/editor/versions-dialog.test.tsx src/components/editor/book-style-guide-dialog.test.tsx src/components/editor/suggestion-card.test.tsx src/lib/editor/chapter-view.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

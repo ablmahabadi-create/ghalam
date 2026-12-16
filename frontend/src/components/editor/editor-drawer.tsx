@@ -16,7 +16,6 @@ import {
   LifeBuoy,
   LogOut,
   MessageSquare,
-  Plus,
   Printer,
   Redo2,
   Scissors,
@@ -29,7 +28,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/hooks/use-auth'
 import { FilePickOverlay } from '@/components/docs/file-pick-button'
-import { pickFile } from '@/components/docs/use-document-creation'
+import { pickFile } from '@/features/books/use-book-upload'
 
 function Row({
   icon,
@@ -99,9 +98,6 @@ export function EditorDrawer({
   onClose,
   documentId,
   title,
-  book = false,
-  onCreate,
-  creating,
   uploading,
   onUpload,
   onDownload,
@@ -121,9 +117,6 @@ export function EditorDrawer({
   onClose: () => void
   documentId: string
   title: string
-  book?: boolean
-  onCreate: () => void
-  creating: boolean
   uploading: boolean
   onUpload: (file: File) => void
   onDownload: () => void
@@ -145,7 +138,7 @@ export function EditorDrawer({
   if (!open) return null
 
   const initials = user?.fullName?.trim().charAt(0) ?? 'ق'
-  const uploadAccept = book ? '.docx' : '.docx,.txt'
+  const uploadAccept = '.docx'
 
   return (
     <div className="fixed inset-0 z-[60]">
@@ -170,16 +163,8 @@ export function EditorDrawer({
 
           <div className="mx-2 my-1.5 h-px bg-q-line" />
 
-          <Section label={book ? 'کتاب' : 'سند'}>
+          <Section label="کتاب">
             <div className="px-2">
-              {!book && <Row
-                icon={<Plus className="size-4" />}
-                label={creating ? 'در حال ساخت…' : 'سند جدید'}
-                onClick={() => {
-                  onClose()
-                  onCreate()
-                }}
-              />}
               <span className="relative block">
                 <Row
                   icon={<Upload className="size-4" />}
@@ -204,7 +189,7 @@ export function EditorDrawer({
               </span>
               <Row
                 icon={<Download className="size-4" />}
-                label={book ? 'دانلود کتاب' : 'دانلود'}
+                label="دانلود کتاب"
                 hint="docx."
                 onClick={() => {
                   onClose()

@@ -17,4 +17,4 @@ public sealed record ChapterSuggestionDecisionDto(Guid SuggestionId, SuggestionS
 
 public sealed record ChapterSuggestionDto(Guid Id, Guid? RevisionId, SuggestionCategory Category, SuggestionSeverity Severity, int Start, int End, string OriginalText, string SuggestedText, string Explanation, SuggestionStatus Status, SuggestionSource Source, string RuleId);
 
-public sealed record ChapterAnalysisDto(IReadOnlyList<ChapterSuggestionDto> Suggestions);
+public sealed record ChapterAnalysisDto(IReadOnlyList<ChapterSuggestionDto> Suggestions, Guid? CurrentRevisionId = null);

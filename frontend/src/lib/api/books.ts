@@ -1,5 +1,4 @@
 import { apiDelete, apiDownload, apiGet, apiGetOptional, apiPost, apiPut, apiPutKeepalive, apiUpload, saveBlob } from './client'
-import type { DocumentDetail } from '@/types/document'
 import type { BookStyleGuide } from '@/lib/proofreading/book-style-guide'
 import type {
   BookChunk,
@@ -83,16 +82,12 @@ export function analyzeChapter(bookId: string, chapterId: string): Promise<Chapt
   return apiPost<ChapterAnalysis>(`/api/books/${bookId}/chapters/${chapterId}/analyze`)
 }
 
-export function acceptChapterSuggestion(bookId: string, chapterId: string, suggestionId: string, html: string, expectedRevisionId: string): Promise<ChapterSuggestionDecision> {
+export function acceptChapterSuggestion(bookId: string, chapterId: string, suggestionId: string, html: string, expectedRevisionId: string | null): Promise<ChapterSuggestionDecision> {
   return apiPost<ChapterSuggestionDecision>(`/api/books/${bookId}/chapters/${chapterId}/suggestions/${suggestionId}/accept`, { html, expectedRevisionId })
 }
 
 export function dismissChapterSuggestion(bookId: string, chapterId: string, suggestionId: string): Promise<ChapterSuggestionDecision> {
   return apiPost<ChapterSuggestionDecision>(`/api/books/${bookId}/chapters/${chapterId}/suggestions/${suggestionId}/dismiss`)
-}
-
-export function openBookChunkEditor(bookId: string, chunkId: string): Promise<DocumentDetail> {
-  return apiPost<DocumentDetail>(`/api/documents/book-chunks/${bookId}/${chunkId}`)
 }
 
 export function updateBookProgress(bookId: string, lastEditedChunkIndex: number, isReviewed?: boolean): Promise<BookStatus> {
