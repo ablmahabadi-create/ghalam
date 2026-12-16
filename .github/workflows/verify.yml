@@ -1,0 +1,153 @@
+name: Verify book editing
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: qalamakhar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qalamakhar"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:proofreading
+      - run: pnpm run test:print-templates
+      - run: pnpm run test:editor-ui
+      - run: pnpm run build
+      - name: Install Chromium for browser tests
+        shell: bash
+        run: |
+          set +e
+          pnpm exec playwright install --with-deps chromium > chromium-output.log 2>&1
+          result=$?
+          cat chromium-output.log
+          if [ "$result" -ne 0 ]; then
+            tail -n 30 chromium-output.log | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              printf '::error::%s\n' "$line"
+            done
+          fi
+          exit "$result"
+      - name: Generate ephemeral admin password
+        shell: bash
+        run: python3 -c 'import os,secrets,string; p="".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(32)); f=open(os.environ["GITHUB_ENV"],"a"); f.write("ADMIN_SEED_PASSWORD="+p+"\n"); f.write("ADMIN_SEED_PASSWORD_FILE="+os.environ["RUNNER_TEMP"]+"/qalam-admin-password\n")'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Start test backend
+        shell: bash
+        env:
+          ConnectionStrings__Default: Host=localhost;Port=5432;Database=qalamakhar;Username=postgres;Password=postgres
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://127.0.0.1:5000
+        run: |
+          AdminSeed__Password="$ADMIN_SEED_PASSWORD" setsid dotnet run --project ../backend/QalamAkhar.Api --no-launch-profile > backend-output.log 2>&1 &
+          echo "$!" > backend.pid
+          for i in {1..120}; do
+            if curl --silent --fail http://127.0.0.1:5000/openapi/v1.json > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          tail -n 30 backend-output.log | while IFS= read -r line; do printf '::error::%s\n' "$line"; done
+          exit 1
+      - name: Test two tabs and recovery in Chromium
+        env:
+          REAL_BOOK_API: '1'
+        shell: bash
+        run: |
+          set +e
+          RUN_PASSWORD_CHANGE_TEST=1 pnpm exec playwright test e2e/password-change.spec.ts || exit $?
+          pnpm exec playwright test --repeat-each=2 > e2e-output.log 2>&1
+          result=$?
+          cat e2e-output.log
+          if [ "$result" -ne 0 ]; then
+            grep -E 'Error:|Expected:|Received:|Locator:|locator\.|Timeout|unexpected|[0-9]+ \|' e2e-output.log | head -n 9 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              printf '::error::%s\n' "$line"
+            done
+          fi
+          exit "$result"
+      - name: Backup and restore a synthetic book
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          ConnectionStrings__Default: Host=localhost;Port=5432;Database=qalam_backup_test;Username=postgres;Password=postgres
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://127.0.0.1:5000
+        run: AdminSeed__Password="$ADMIN_SEED_PASSWORD" bash e2e/backup-restore-ci.sh
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: qalamakhar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qalamakhar"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ConnectionStrings__Default: Host=localhost;Port=5432;Database=qalamakhar;Username=postgres;Password=postgres
+      ASPNETCORE_ENVIRONMENT: Development
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run backend tests
+        shell: bash
+        run: |
+          set +e
+          dotnet test QalamAkhar.slnx --configuration Release > test-output.log 2>&1
+          result=$?
+          cat test-output.log
+          if [ "$result" -ne 0 ]; then
+            # Surface useful diagnostics in check annotations as well as logs.
+            grep -iE 'error|failed|exception' test-output.log | tail -n 20 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              printf '::error::%s\n' "$line"
+            done
+          fi
+          exit "$result"

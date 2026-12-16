@@ -1,0 +1,57 @@
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+
+# Node.js
+node_modules/
+.npm/
+.pnpm-store/
+dist/
+build/
+coverage/
+.next/
+.nuxt/
+.turbo/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Logs and local databases
+*.log
+App_Data/
+logs/
+*.sqlite
+*.sqlite3
+*.db
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# .NET / C#
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+
+# Local audit and build outputs
+.audit-build/
+node_modules/
+
+# Temporary build artifacts
+*.tmp
+build_errors.txt

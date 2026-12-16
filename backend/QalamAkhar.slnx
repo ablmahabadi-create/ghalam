@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="QalamAkhar.Api/QalamAkhar.Api.csproj" />
+  <Project Path="QalamAkhar.Application/QalamAkhar.Application.csproj" />
+  <Project Path="QalamAkhar.Domain/QalamAkhar.Domain.csproj" />
+  <Project Path="QalamAkhar.Infrastructure/QalamAkhar.Infrastructure.csproj" />
+  <Project Path="QalamAkhar.Tests/QalamAkhar.Tests.csproj" />
+</Solution>

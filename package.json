@@ -1,0 +1,13 @@
+{
+  "name": "qalam-akhar-repo",
+  "private": true,
+  "description": "ابزارهای سطح مخزن قلم آخر (husky و commitlint). کد برنامه در backend و frontend است.",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "husky": "^9.1.7"
+  }
+}
