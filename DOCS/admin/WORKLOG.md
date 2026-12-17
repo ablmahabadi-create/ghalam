@@ -190,3 +190,9 @@
 - هدف: حساب و امنیت مدیر، نشست‌ها، تغییر رمز.
 - تغییرات: backend sessions endpoints; frontend /admin/account sessions + revoke.
 - تست: dotnet build 0/0; tsc exit 0; next build OK.
+
+## 2026-12-17 — ADM-060
+
+- هدف: فهرست سمت سرور کتاب‌ها (فراداده).
+- تغییرات: GET /api/admin/books + AdminBookListItemDto + service.
+- تست: dotnet build 0/0.

@@ -8,6 +8,22 @@ public sealed record BookStyleGuideDto(bool VirastarEnabled, bool CompoundsEnabl
 /// <summary>ویرایش تنظیمات با شناسهٔ بازبینی دریافتی.</summary>
 public sealed record UpdateBookStyleGuideRequest(bool VirastarEnabled, bool CompoundsEnabled, IReadOnlyList<string>? ProtectedTerms, Guid? ExpectedRevision);
 
+/// <summary>آیتم فهرست مدیریتی کتاب (فقط فراداده).</summary>
+public sealed record AdminBookListItemDto(
+    Guid Id,
+    string Title,
+    string? Author,
+    Guid? PublisherId,
+    Guid OwnerUserId,
+    string? OwnerUsername,
+    BookStatus Status,
+    int TotalChunks,
+    int ProcessedChunks,
+    string? ErrorMessage,
+    DateTime CreatedAtUtc,
+    DateTime? UpdatedAtUtc,
+    bool IsDeleted);
+
 /// <summary>خلاصهٔ کتاب پس از بارگذاری.</summary>
 public sealed record BookSummaryDto(
     Guid Id,

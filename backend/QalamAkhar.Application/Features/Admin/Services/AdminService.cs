@@ -406,6 +406,64 @@ public sealed class AdminService : IAdminService
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<AdminBookListItemDto>> GetAdminBooksAsync(
+        string? search = null,
+        BookStatus? status = null,
+        Guid? ownerId = null,
+        bool trash = false,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _db.Books.AsNoTracking();
+        query = trash ? query.Where(b => b.IsDeleted) : query.Where(b => !b.IsDeleted);
+        if (status.HasValue)
+        {
+            query = query.Where(b => b.Status == status.Value);
+        }
+        if (ownerId.HasValue)
+        {
+            query = query.Where(b => b.OwnerUserId == ownerId.Value);
+        }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(b =>
+                b.Title.ToLower().Contains(term) ||
+                (b.Author != null && b.Author.ToLower().Contains(term)));
+        }
+
+        var books = await query
+            .OrderByDescending(b => b.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var ownerIds = books.Select(b => b.OwnerUserId).Distinct().ToList();
+        var owners = ownerIds.Count == 0
+            ? new List<(Guid Id, string Username)>()
+            : (await _db.Users
+                .AsNoTracking()
+                .Where(u => ownerIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.Username })
+                .ToListAsync(cancellationToken))
+                .Select(u => (u.Id, u.Username))
+                .ToList();
+        var ownerMap = owners.ToDictionary(o => o.Id, o => o.Username);
+
+        return books.Select(b => new AdminBookListItemDto(
+            b.Id,
+            b.Title,
+            b.Author,
+            b.PublisherId,
+            b.OwnerUserId,
+            ownerMap.TryGetValue(b.OwnerUserId, out var username) ? username : null,
+            b.Status,
+            b.TotalChunks,
+            b.ProcessedChunks,
+            b.ErrorMessage,
+            b.CreatedAt,
+            b.UpdatedAt,
+            b.IsDeleted)).ToList();
+    }
+
+    /// <inheritdoc />
     public Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default) =>
         AuditGuardedAsync(
             AuditOperations.UserCreate,

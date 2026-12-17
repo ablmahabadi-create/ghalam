@@ -1,5 +1,6 @@
 using QalamAkhar.Application.Features.Admin.DTOs;
 using QalamAkhar.Application.Features.Books.DTOs;
+using QalamAkhar.Domain.Enums;
 using QalamAkhar.Application.Features.Auth.DTOs;
 
 namespace QalamAkhar.Application.Features.Admin.Services;
@@ -39,6 +40,13 @@ public interface IAdminService
 
     /// <summary>خلاصهٔ کتاب‌های متعلق به کاربر (مالکیت).</summary>
     Task<IReadOnlyList<QalamAkhar.Application.Features.Books.DTOs.BookSummaryDto>> GetUserBooksAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<QalamAkhar.Application.Features.Books.DTOs.AdminBookListItemDto>> GetAdminBooksAsync(
+        string? search = null,
+        BookStatus? status = null,
+        Guid? ownerId = null,
+        bool trash = false,
+        CancellationToken cancellationToken = default);
 
     /// <summary>ایجاد کاربر جدید با نقش‌های اختیاری.</summary>
     Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);
