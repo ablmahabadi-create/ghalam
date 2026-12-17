@@ -113,9 +113,10 @@ public sealed class AuthService : IAuthService
         var newRefreshToken = TokenHasher.GenerateToken();
         storedToken.RevokedAt = now;
         storedToken.ReplacedByTokenHash = TokenHasher.Hash(newRefreshToken);
-        _db.RefreshTokens.Add(CreateRefreshToken(storedToken.UserId, TokenHasher.Hash(newRefreshToken), now));
+        var newStoredToken = CreateRefreshToken(storedToken.UserId, TokenHasher.Hash(newRefreshToken), now);
+        _db.RefreshTokens.Add(newStoredToken);
 
-        return await BuildLoginResponseAsync(storedToken.User, newRefreshToken, now, cancellationToken);
+        return await BuildLoginResponseAsync(storedToken.User, newRefreshToken, newStoredToken.Id, now, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -173,26 +174,41 @@ public sealed class AuthService : IAuthService
 
         user.PasswordHash = _passwordHasher.Hash(request.NewPassword);
         user.MustChangePassword = false;
+
+        // تغییر رمز همه نشست‌های فعال کاربر را باطل می‌کند؛ توکن‌های دسترسی قبلی
+        // (متصل به sid) و توکن‌های بازیابی دیگر قابل استفاده نیستند.
+        var now = _dateTime.UtcNow;
+        var activeTokens = await _db.RefreshTokens
+            .Where(t => t.UserId == userId && t.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+        foreach (var token in activeTokens)
+        {
+            token.RevokedAt = now;
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<LoginResponse> IssueTokensAsync(User user, DateTime now, CancellationToken cancellationToken)
     {
         var refreshToken = TokenHasher.GenerateToken();
-        _db.RefreshTokens.Add(CreateRefreshToken(user.Id, TokenHasher.Hash(refreshToken), now));
-        return await BuildLoginResponseAsync(user, refreshToken, now, cancellationToken);
+        var storedToken = CreateRefreshToken(user.Id, TokenHasher.Hash(refreshToken), now);
+        _db.RefreshTokens.Add(storedToken);
+        return await BuildLoginResponseAsync(user, refreshToken, storedToken.Id, now, cancellationToken);
     }
 
     private async Task<LoginResponse> BuildLoginResponseAsync(
         User user,
         string refreshToken,
+        Guid sessionId,
         DateTime now,
         CancellationToken cancellationToken)
     {
         var (accessToken, expiresAtUtc) = _jwtTokenService.CreateAccessToken(
             user,
             GetRoles(user),
-            GetPermissions(user));
+            GetPermissions(user),
+            sessionId);
 
         await _db.SaveChangesAsync(cancellationToken);
         return new LoginResponse(accessToken, refreshToken, expiresAtUtc, MapUser(user));

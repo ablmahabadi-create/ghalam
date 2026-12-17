@@ -1,14 +1,12 @@
 'use client'
 
 import { FormEvent, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { changePasswordRequest } from '@/lib/api/auth'
 import { ApiError } from '@/lib/api/client'
 import { useAuth } from '@/hooks/use-auth'
 
 export default function ChangePasswordPage() {
-  const router = useRouter()
-  const { user, refreshUser, logout } = useAuth()
+  const { user, logout } = useAuth()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -30,8 +28,8 @@ export default function ChangePasswordPage() {
     setSaving(true)
     try {
       await changePasswordRequest(currentPassword, newPassword)
-      await refreshUser()
-      router.replace('/')
+      // تغییر رمز همه نشست‌ها را باطل می‌کند؛ ورود مجدد با رمز جدید انجام می‌شود.
+      await logout()
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'تغییر رمز انجام نشد.')
     } finally {

@@ -1,8 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { backendApiUrl } from '@/lib/server/backend'
 import { getRefreshToken, clearAuthCookies } from '@/lib/server/auth-cookies'
+import { isRequestOriginAllowed } from '@/lib/server/csrf'
 
 export async function POST(request: NextRequest) {
+  if (!isRequestOriginAllowed(request)) {
+    return NextResponse.json(
+      { success: false, message: 'منبع درخواست نامعتبر است.', data: null, errors: [] },
+      { status: 403 },
+    )
+  }
   const refreshToken = getRefreshToken(request)
 
   if (refreshToken) {

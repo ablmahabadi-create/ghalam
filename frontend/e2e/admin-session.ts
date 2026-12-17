@@ -30,7 +30,15 @@ export async function loginAdmin(request: APIRequestContext, api = 'http://127.0
     password = newPassword
     process.env.ADMIN_SEED_PASSWORD = password
     if (passwordFile) writeFileSync(passwordFile, password, { mode: 0o600 })
-    session.user.mustChangePassword = false
+
+    // تغییر رمز نشست قبلی را باطل می‌کند؛ ورود مجدد با رمز جدید لازم است.
+    const relogin = await request.post(`${api}/api/auth/login`, {
+      data: { usernameOrEmail: 'admin', password },
+    })
+    if (!relogin.ok()) throw new Error(`Admin relogin failed: ${relogin.status()}`)
+    const fresh = (await relogin.json()).data as AdminSession
+    fresh.user.mustChangePassword = false
+    return fresh
   }
 
   return session

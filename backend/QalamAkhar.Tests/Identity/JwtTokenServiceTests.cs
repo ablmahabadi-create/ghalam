@@ -43,11 +43,13 @@ public sealed class JwtTokenServiceTests
         var user = CreateUser();
         var service = CreateService();
 
-        var (accessToken, _) = service.CreateAccessToken(user, ["Editor"], []);
+        var sessionId = Guid.NewGuid();
+        var (accessToken, _) = service.CreateAccessToken(user, ["Editor"], [], sessionId);
 
         var handler = new JwtSecurityTokenHandler();
         var jwt = handler.ReadJwtToken(accessToken);
 
+        Assert.AreEqual(sessionId.ToString(), jwt.Claims.Single(c => c.Type == "sid").Value);
         Assert.AreEqual(user.Id.ToString(), jwt.Claims.Single(c => c.Type == "sub").Value);
         Assert.AreEqual(user.Username, jwt.Claims.Single(c => c.Type == "unique_name").Value);
         Assert.AreEqual(user.Email, jwt.Claims.Single(c => c.Type == "email").Value);
@@ -59,7 +61,7 @@ public sealed class JwtTokenServiceTests
         var user = CreateUser();
         var service = CreateService();
 
-        var (accessToken, _) = service.CreateAccessToken(user, ["Editor", "Viewer"], ["Desks.View", "Users.Manage"]);
+        var (accessToken, _) = service.CreateAccessToken(user, ["Editor", "Viewer"], ["Desks.View", "Users.Manage"], Guid.NewGuid());
 
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(accessToken);
         var roles = jwt.Claims.Where(c => c.Type == "role").Select(c => c.Value).ToList();
@@ -77,7 +79,7 @@ public sealed class JwtTokenServiceTests
         var user = CreateUser();
         var service = CreateService(minutes: 30);
 
-        var (_, expiresAtUtc) = service.CreateAccessToken(user, [], []);
+        var (_, expiresAtUtc) = service.CreateAccessToken(user, [], [], Guid.NewGuid());
 
         var remaining = expiresAtUtc - DateTime.UtcNow;
         Assert.IsTrue(remaining > TimeSpan.FromMinutes(29), "انقضای توکن باید حدوداً ۳۰ دقیقه پس از صدور باشد.");

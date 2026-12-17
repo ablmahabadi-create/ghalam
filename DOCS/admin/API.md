@@ -14,9 +14,9 @@
 | --- | --- | --- | --- | --- |
 | POST | `/login` | AllowAnonymous | ورود با نام کاربری/ایمیل | موجود |
 | POST | `/refresh` | AllowAnonymous | چرخش RefreshToken | موجود |
-| POST | `/logout` | Authorize | باطل‌کردن refresh token | موجود |
+| POST | `/logout` | Authorize | باطل‌کردن نشست جاری (`sid`)؛ توکن دسترسی همان نشست هم فوراً ۴۰۱ می‌شود | موجود (ADM-032) |
 | GET | `/me` | Authorize | `UserDto` جاری شامل نقش/مجوز/منوهای سایت و مدیریت | موجود |
-| POST | `/change-password` | Authorize | تغییر رمز و رفع `MustChangePassword` | موجود |
+| POST | `/change-password` | Authorize | تغییر رمز و رفع `MustChangePassword`؛ همه نشست‌های فعال باطل می‌شوند و ورود مجدد لازم است | موجود (ADM-032) |
 | — | بازیابی رمز/ثبت‌نام | — | STATUS ادعای ثبت‌نام/فراموشی رمز دارد ولی endpoint در `AuthController` نیست | **متناقض**؛ UI `/signup` و `/forgot-password` وجود دارد → نیاز به بررسی در A03 (شناسه جدید در صورت تأیید) |
 
 ### UsersController — `[Route("api/admin/users")]` — `[HasPermission(Users.Manage)]`
@@ -189,6 +189,8 @@
 | MenuService | `backend/QalamAkhar.Tests/Features/Menus/MenuServiceTests.cs` |
 | Auth | `backend/QalamAkhar.Tests/Features/Auth/AuthServiceTests.cs`، `Identity/JwtTokenServiceTests.cs` |
 | Integration Admin users | `backend/QalamAkhar.Tests/Integration/AdminUsersIntegrationTests.cs` |
+| Integration ابطال نشست | `backend/QalamAkhar.Tests/Integration/SessionRevocationIntegrationTests.cs` (نقش/غیرفعال/رمز/خروج) |
+| BFF CSRF | `frontend/src/lib/server/csrf.test.ts` (`npm run test:admin-session`) |
 | Integration concurrency PG | `backend/QalamAkhar.Tests/Integration/ConcurrencyPostgresTests.cs` (۳ شکست در خط مبنا → ADM-004) |
 | Upload pipeline | `backend/QalamAkhar.Tests/Integration/BookUploadPipelineRegressionTests.cs` |
 | Book/Chapter | `backend/QalamAkhar.Tests/Features/Books/*` |

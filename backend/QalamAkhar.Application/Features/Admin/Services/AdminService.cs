@@ -370,6 +370,19 @@ public sealed class AdminService : IAdminService
             }
 
             user.IsActive = request.IsActive;
+            if (!request.IsActive)
+            {
+                // غیرفعال‌سازی، همه نشست‌های فعال کاربر را باطل می‌کند.
+                var now = _dateTime.UtcNow;
+                var activeTokens = await _db.RefreshTokens
+                    .Where(t => t.UserId == userId && t.RevokedAt == null)
+                    .ToListAsync(cancellationToken);
+                foreach (var token in activeTokens)
+                {
+                    token.RevokedAt = now;
+                }
+            }
+
             await _db.SaveChangesAsync(cancellationToken);
 
             return MapUser(user);

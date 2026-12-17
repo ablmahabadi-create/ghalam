@@ -1,11 +1,22 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { backendApiUrl } from '@/lib/server/backend'
 import { getAccessToken } from '@/lib/server/auth-cookies'
+import { isRequestOriginAllowed } from '@/lib/server/csrf'
 
 type Context = { params: Promise<{ path: string[] }> }
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
+function rejectForeignOrigin(): NextResponse {
+  return NextResponse.json(
+    { success: false, message: 'منبع درخواست نامعتبر است.', data: null, errors: [] },
+    { status: 403 },
+  )
+}
+
 async function proxy(request: NextRequest, context: Context) {
+  if (BODY_METHODS.has(request.method) && !isRequestOriginAllowed(request)) {
+    return rejectForeignOrigin()
+  }
   const { path } = await context.params
   const token = getAccessToken(request)
   const headers = new Headers()

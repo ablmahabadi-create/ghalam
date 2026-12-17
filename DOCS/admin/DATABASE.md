@@ -199,7 +199,7 @@ erDiagram
 | فصل‌های در پردازش/ناموفق | `Chapters (ProcessingStatus, BookId)`؛ فعلی `(BookId, Index)` یکتا |
 | نسخه‌های یک فصل به ترتیب زمان | `ChapterRevisions (ChapterId, CreatedAt DESC)` (موجود: `(ChapterId, CreatedAt)` صعودی) |
 | پیشنهادهای باز یک فصل | `Suggestions (ChapterId, Status)` |
-| نشست‌های فعال کاربر | `RefreshTokens (UserId, ExpiresAt)` (بررسی ایندکس فعلی در ADM-032) |
+| نشست‌های فعال کاربر | `RefreshTokens (UserId, ExpiresAt)` — نتیجه ADM-032: اعتبارسنجی هر درخواست از کلید اصلی `Id` استفاده می‌کند و migration لازم نبود؛ ایندکس `(UserId, ExpiresAt)` برای فهرست نشست‌ها در ADM-053 ارزیابی می‌شود |
 
 ## ۸. اجرای واقعی A01 روی بانک ایزوله
 

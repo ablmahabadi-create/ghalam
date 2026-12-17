@@ -13,5 +13,6 @@ public interface IJwtTokenService
     (string AccessToken, DateTime ExpiresAtUtc) CreateAccessToken(
         User user,
         IReadOnlyCollection<string> roles,
-        IReadOnlyCollection<string> permissions);
+        IReadOnlyCollection<string> permissions,
+        Guid sessionId);
 }

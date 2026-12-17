@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -264,6 +265,70 @@ public sealed class AuthServiceTests
         await service.LoginAsync(new("mahdi", "NewStrongPassword!42"));
         await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(
             () => service.LoginAsync(new("mahdi", Password)));
+    }
+
+    [TestMethod]
+    public async Task Login_ShouldBindAccessTokenToRefreshTokenSession()
+    {
+        var db = CreateSeededDb();
+        var service = CreateService(db);
+
+        var response = await service.LoginAsync(new("mahdi", Password));
+
+        var tokenRow = await db.RefreshTokens.SingleAsync();
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(response.AccessToken);
+        Assert.AreEqual(tokenRow.Id.ToString(), jwt.Claims.Single(c => c.Type == "sid").Value);
+    }
+
+    [TestMethod]
+    public async Task Refresh_ShouldRotateSessionId()
+    {
+        var db = CreateSeededDb();
+        var service = CreateService(db);
+        var login = await service.LoginAsync(new("mahdi", Password));
+
+        var refreshed = await service.RefreshAsync(new(login.RefreshToken));
+
+        var firstSid = new JwtSecurityTokenHandler().ReadJwtToken(login.AccessToken).Claims.Single(c => c.Type == "sid").Value;
+        var secondSid = new JwtSecurityTokenHandler().ReadJwtToken(refreshed.AccessToken).Claims.Single(c => c.Type == "sid").Value;
+        Assert.AreNotEqual(firstSid, secondSid);
+
+        var activeToken = await db.RefreshTokens.SingleAsync(t => t.RevokedAt == null);
+        Assert.AreEqual(activeToken.Id.ToString(), secondSid);
+    }
+
+    [TestMethod]
+    public async Task ChangePassword_ShouldRevokeAllRefreshTokens()
+    {
+        var db = CreateSeededDb();
+        var service = CreateService(db);
+        var firstLogin = await service.LoginAsync(new("mahdi", Password));
+        var secondLogin = await service.LoginAsync(new("mahdi", Password));
+        var user = await db.Users.SingleAsync(item => item.Username == "mahdi");
+
+        await service.ChangePasswordAsync(user.Id, new(Password, "NewStrongPassword!42"));
+
+        Assert.IsTrue(await db.RefreshTokens.AllAsync(t => t.RevokedAt != null));
+        await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(
+            () => service.RefreshAsync(new(firstLogin.RefreshToken)));
+        await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(
+            () => service.RefreshAsync(new(secondLogin.RefreshToken)));
+    }
+
+    [TestMethod]
+    public async Task Logout_ShouldRevokeOnlyCurrentSession()
+    {
+        var db = CreateSeededDb();
+        var service = CreateService(db);
+        var firstLogin = await service.LoginAsync(new("mahdi", Password));
+        var secondLogin = await service.LoginAsync(new("mahdi", Password));
+
+        await service.LogoutAsync(new(firstLogin.RefreshToken), firstLogin.User.Id);
+
+        await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(
+            () => service.RefreshAsync(new(firstLogin.RefreshToken)));
+        var refreshed = await service.RefreshAsync(new(secondLogin.RefreshToken));
+        Assert.IsFalse(string.IsNullOrWhiteSpace(refreshed.AccessToken));
     }
 
     [TestMethod]

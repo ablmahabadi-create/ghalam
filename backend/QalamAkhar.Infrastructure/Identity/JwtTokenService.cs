@@ -33,7 +33,8 @@ public sealed class JwtTokenService : IJwtTokenService
     public (string AccessToken, DateTime ExpiresAtUtc) CreateAccessToken(
         User user,
         IReadOnlyCollection<string> roles,
-        IReadOnlyCollection<string> permissions)
+        IReadOnlyCollection<string> permissions,
+        Guid sessionId)
     {
         var now = _dateTime.UtcNow;
         var expiresAtUtc = now.AddMinutes(_options.AccessTokenMinutes);
@@ -43,7 +44,9 @@ public sealed class JwtTokenService : IJwtTokenService
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(JwtRegisteredClaimNames.UniqueName, user.Username),
             new(JwtRegisteredClaimNames.Email, user.Email),
-            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            // شناسه نشست (ردیف RefreshToken)؛ با ابطال نشست، توکن دسترسی نیز بی‌اعتبار می‌شود.
+            new("sid", sessionId.ToString())
         };
 
         claims.AddRange(roles.Select(role => new Claim("role", role)));

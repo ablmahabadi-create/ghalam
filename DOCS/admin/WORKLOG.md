@@ -99,3 +99,12 @@
 - تست‌ها: ۱۰ تست جدید AdminServiceTests، تست seed، تست هم‌زمانی واقعی PostgreSQL روی پایگاه موقت؛ کل مجموعه 135/135 pass.
 - مستندات: ACCESS.md بخش ۶، evidence/ADM-031.md، TASKS.csv (ADM-031 VERIFIED)، PROGRESS.md بازتولید شد.
 - گام بعد: ADM-032 (بازبینی JWT/RefreshToken/کوکی و ابطال نشست).
+
+
+## 2026-12-17 — ADM-032 پیاده و تست شد
+
+- ابطال نشست: claim `sid` (شناسه ردیف RefreshToken) در JWT؛ `OnTokenValidated` اعتبار نشست، فعال بودن کاربر و تازه‌سازی نقش/مجوز از DB را بررسی می‌کند. تغییر رمز و غیرفعال‌سازی همه نشست‌ها را باطل می‌کند؛ خروج فقط نشست جاری را.
+- BFF: بررسی Origin/Referer برای همه درخواست‌های تغییردهنده (proxy و auth routes) با ۴۰۳؛ کوکی‌ها از قبل `HttpOnly` و `SameSite=Strict` بودند. صفحه تغییر رمز پس از موفقیت خروج و ورود مجدد می‌کند؛ e2e/admin-session و AdminUsersIntegrationTests پس از تغییر رمز اولیه دوباره وارد می‌شوند.
+- تست‌ها: ۴ تست جدید AuthServiceTests، تست sid در JwtTokenServiceTests، ۴ تست یکپارچه SessionRevocationIntegrationTests، ۹ تست CSRF فرانت‌اند؛ کل بک‌اند 143/143 pass؛ tsc exit 0؛ next build موفق.
+- مستندات: ACCESS.md بخش ۷، API.md، DATABASE.md، evidence/ADM-032.md، TASKS.csv (ADM-032 VERIFIED)، PROGRESS.md بازتولید شد.
+- گام بعد: ADM-033 (جدول AuditLog با migration و ثبت اتمیک رویدادها).

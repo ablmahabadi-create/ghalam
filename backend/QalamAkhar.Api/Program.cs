@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Net;
@@ -67,11 +68,37 @@ builder.Services
                     context.Fail("نشست معتبر نیست.");
                     return;
                 }
+                var sessionValue = context.Principal?.FindFirst("sid")?.Value;
+                if (!Guid.TryParse(sessionValue, out var sessionId))
+                {
+                    context.Fail("نشست معتبر نیست.");
+                    return;
+                }
+
                 var db = context.HttpContext.RequestServices.GetRequiredService<IApplicationDbContext>();
-                var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == userId && user.IsActive, context.HttpContext.RequestAborted);
+                var dateTime = context.HttpContext.RequestServices.GetRequiredService<IDateTime>();
+                var now = dateTime.UtcNow;
+                var user = await db.Users
+                    .AsNoTracking()
+                    .IncludeIdentityGraph()
+                    .SingleOrDefaultAsync(user => user.Id == userId && user.IsActive, context.HttpContext.RequestAborted);
                 if (user is null)
                 {
                     context.Fail("حساب کاربری غیرفعال یا حذف شده است.");
+                    return;
+                }
+
+                var sessionActive = await db.RefreshTokens
+                    .AsNoTracking()
+                    .AnyAsync(
+                        token => token.Id == sessionId
+                            && token.UserId == userId
+                            && token.RevokedAt == null
+                            && token.ExpiresAt > now,
+                        context.HttpContext.RequestAborted);
+                if (!sessionActive)
+                {
+                    context.Fail("نشست منقضی یا باطل شده است.");
                     return;
                 }
 
@@ -80,7 +107,26 @@ builder.Services
                     || path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase)
                     || path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase);
                 if (user.MustChangePassword && !allowedDuringForcedChange)
+                {
                     context.Fail("ابتدا باید رمز عبور اولیه را تغییر دهید.");
+                    return;
+                }
+
+                // نقش‌ها و مجوزها از پایگاه داده در لحظه درخواست خوانده می‌شوند تا
+                // تغییر نقش/مجوز بلافاصله بر توکن‌های دسترسی قبلی اعمال شود.
+                var claims = context.Principal!.Claims
+                    .Where(claim => claim.Type != "role" && claim.Type != "permission")
+                    .ToList();
+                claims.AddRange(user.UserRoles
+                    .Select(ur => ur.Role.Name)
+                    .Distinct(StringComparer.Ordinal)
+                    .Select(role => new Claim("role", role)));
+                claims.AddRange(user.UserRoles
+                    .SelectMany(ur => ur.Role.RolePermissions)
+                    .Select(rp => rp.Permission.Key)
+                    .Distinct(StringComparer.Ordinal)
+                    .Select(permission => new Claim("permission", permission)));
+                context.Principal = new ClaimsPrincipal(new ClaimsIdentity(claims, context.Principal.Identity?.AuthenticationType));
             }
         };
         options.TokenValidationParameters = new TokenValidationParameters

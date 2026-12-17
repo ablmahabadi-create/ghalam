@@ -57,6 +57,16 @@ public class AdminUsersIntegrationTests
             using var changed = await _client.SendAsync(changeRequest);
             if (!changed.IsSuccessStatusCode) return null;
             _integrationAdminPassword = newPassword;
+
+            // تغییر رمز همه نشست‌های قبلی را باطل می‌کند؛ ورود مجدد با رمز جدید لازم است.
+            using var relogin = await _client.PostAsJsonAsync("/api/auth/login", new
+            {
+                usernameOrEmail = "admin",
+                password = newPassword,
+            });
+            if (!relogin.IsSuccessStatusCode) return null;
+            var reloggedBody = await relogin.Content.ReadFromJsonAsync<LoginResponse>();
+            return reloggedBody?.Data?.AccessToken;
         }
         return body?.Data?.AccessToken;
     }
