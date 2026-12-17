@@ -46,6 +46,31 @@ public sealed class ReplaceRolePermissionsRequestValidator : AbstractValidator<R
     }
 }
 
+/// <summary>اعتبارسنجی ویرایش کاربر.</summary>
+public sealed class UpdateUserRequestValidator : AbstractValidator<UpdateUserRequest>
+{
+    public UpdateUserRequestValidator()
+    {
+        RuleFor(x => x.Username)
+            .NotEmpty()
+            .MaximumLength(64)
+            .Matches("^[a-zA-Z0-9_.-]+$")
+            .WithMessage("نام کاربری تنها می‌تواند شامل حروف لاتین، عدد، نقطه، زیرخط و خط تیره باشد.")
+            .When(x => x.Username is not null);
+
+        RuleFor(x => x.Email)
+            .NotEmpty()
+            .MaximumLength(256)
+            .EmailAddress()
+            .When(x => x.Email is not null);
+
+        RuleFor(x => x.FullName)
+            .NotEmpty()
+            .MaximumLength(200)
+            .When(x => x.FullName is not null);
+    }
+}
+
 /// <summary>اعتبارسنجی ایجاد کاربر.</summary>
 public sealed class CreateUserRequestValidator : AbstractValidator<CreateUserRequest>
 {

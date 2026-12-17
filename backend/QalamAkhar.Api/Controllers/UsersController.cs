@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using QalamAkhar.Api.Authorization;
 using QalamAkhar.Application.Common.Models;
 using QalamAkhar.Application.Features.Admin.DTOs;
+using QalamAkhar.Application.Features.Books.DTOs;
 using QalamAkhar.Application.Features.Admin.Services;
 using QalamAkhar.Application.Features.Auth.DTOs;
 using QalamAkhar.Domain.Constants;
@@ -30,6 +31,33 @@ public sealed class UsersController : ControllerBase
     {
         var result = await _adminService.GetUsersAsync(cancellationToken);
         return Ok(ApiResponse<IReadOnlyList<UserDto>>.Ok(result));
+    }
+
+    /// <summary>جزئیات یک کاربر.</summary>
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<IApiResponse<UserDto>>> GetById(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _adminService.GetUserAsync(id, cancellationToken);
+        return Ok(ApiResponse<UserDto>.Ok(result));
+    }
+
+    /// <summary>ویرایش اطلاعات کاربر (نام، ایمیل، نام کاربری).</summary>
+    [HttpPut("{id:guid}")]
+    public async Task<ActionResult<IApiResponse<UserDto>>> Update(
+        Guid id,
+        [FromBody] UpdateUserRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _adminService.UpdateUserAsync(id, request, cancellationToken);
+        return Ok(ApiResponse<UserDto>.Ok(result, "کاربر با موفقیت به‌روزرسانی شد."));
+    }
+
+    /// <summary>خلاصهٔ کتاب‌های متعلق به کاربر.</summary>
+    [HttpGet("{id:guid}/books")]
+    public async Task<ActionResult<IApiResponse<IReadOnlyList<BookSummaryDto>>>> GetBooks(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _adminService.GetUserBooksAsync(id, cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<BookSummaryDto>>.Ok(result));
     }
 
     /// <summary>ایجاد کاربر جدید با نقش‌های اختیاری.</summary>

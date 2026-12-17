@@ -23,6 +23,12 @@ public sealed record UpdateRoleRequest(string? Name, string? Description);
 /// <summary>درخواست جایگزینی کامل مجموعه مجوزهای یک نقش.</summary>
 public sealed record ReplaceRolePermissionsRequest(IReadOnlyList<Guid> PermissionIds);
 
+/// <summary>درخواست ویرایش اطلاعات کاربر (فیلدهای اختیاری).</summary>
+public sealed record UpdateUserRequest(
+    string? FullName,
+    string? Email,
+    string? Username);
+
 /// <summary>درخواست ایجاد کاربر جدید.</summary>
 public sealed record CreateUserRequest(
     string Username,

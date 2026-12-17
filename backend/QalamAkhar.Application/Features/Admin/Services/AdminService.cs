@@ -4,6 +4,7 @@ using QalamAkhar.Application.Common.Exceptions;
 using QalamAkhar.Application.Common.Extensions;
 using QalamAkhar.Application.Common.Interfaces;
 using QalamAkhar.Application.Features.Admin.DTOs;
+using QalamAkhar.Application.Features.Books.DTOs;
 using QalamAkhar.Application.Features.Admin.Services;
 using QalamAkhar.Application.Features.Auth.DTOs;
 using QalamAkhar.Application.Features.Menus.Services;
@@ -28,6 +29,7 @@ public sealed class AdminService : IAdminService
     private readonly IValidator<UpdateRoleRequest> _updateRoleValidator;
     private readonly IValidator<ReplaceRolePermissionsRequest> _replaceRolePermissionsValidator;
     private readonly IValidator<CreateUserRequest> _createUserValidator;
+    private readonly IValidator<UpdateUserRequest> _updateUserValidator;
     private readonly IValidator<ReplaceUserRolesRequest> _replaceUserRolesValidator;
     private readonly ICurrentUserService? _currentUser;
     private readonly IAuditLogService? _auditLog;
@@ -41,6 +43,7 @@ public sealed class AdminService : IAdminService
         IValidator<UpdateRoleRequest> updateRoleValidator,
         IValidator<ReplaceRolePermissionsRequest> replaceRolePermissionsValidator,
         IValidator<CreateUserRequest> createUserValidator,
+        IValidator<UpdateUserRequest> updateUserValidator,
         IValidator<ReplaceUserRolesRequest> replaceUserRolesValidator,
         ICurrentUserService? currentUser = null,
         IAuditLogService? auditLog = null)
@@ -52,6 +55,7 @@ public sealed class AdminService : IAdminService
         _updateRoleValidator = updateRoleValidator;
         _replaceRolePermissionsValidator = replaceRolePermissionsValidator;
         _createUserValidator = createUserValidator;
+        _updateUserValidator = updateUserValidator;
         _replaceUserRolesValidator = replaceUserRolesValidator;
         _currentUser = currentUser;
         _auditLog = auditLog;
@@ -301,6 +305,104 @@ public sealed class AdminService : IAdminService
             .ToListAsync(cancellationToken);
 
         return users.Select(MapUser).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<UserDto> GetUserAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _db.Users
+            .AsNoTracking()
+            .IncludeIdentityGraph()
+            .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+
+        if (user is null)
+        {
+            throw new NotFoundException("کاربر موردنظر یافت نشد.");
+        }
+
+        return MapUser(user);
+    }
+
+    /// <inheritdoc />
+    public Task<UserDto> UpdateUserAsync(Guid userId, UpdateUserRequest request, CancellationToken cancellationToken = default) =>
+        AuditGuardedAsync(
+            AuditOperations.UserUpdate,
+            "User",
+            async () =>
+            {
+                await _updateUserValidator.ValidateAndThrowAsync(request, cancellationToken);
+
+                var user = await _db.Users
+                    .IncludeIdentityGraph()
+                    .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+
+                if (user is null)
+                {
+                    throw new NotFoundException("کاربر موردنظر یافت نشد.");
+                }
+
+                if (request.Username is not null)
+                {
+                    var newUsername = request.Username.Trim();
+                    if (!string.Equals(newUsername, user.Username, StringComparison.Ordinal))
+                    {
+                        if (await _db.Users.AnyAsync(u => u.Username.ToLower() == newUsername.ToLower() && u.Id != userId, cancellationToken))
+                        {
+                            throw new ConflictException("کاربری با این نام کاربری از قبل وجود دارد.");
+                        }
+                        user.Username = newUsername;
+                    }
+                }
+
+                if (request.Email is not null)
+                {
+                    var newEmail = request.Email.Trim().ToLowerInvariant();
+                    if (!string.Equals(newEmail, user.Email, StringComparison.Ordinal))
+                    {
+                        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == newEmail && u.Id != userId, cancellationToken))
+                        {
+                            throw new ConflictException("کاربری با این ایمیل از قبل وجود دارد.");
+                        }
+                        user.Email = newEmail;
+                    }
+                }
+
+                if (request.FullName is not null)
+                {
+                    user.FullName = request.FullName.Trim();
+                }
+
+                await _db.SaveChangesAsync(cancellationToken);
+
+                return MapUser(user);
+            },
+            user => user.Id.ToString(),
+            user => new Dictionary<string, string?>
+            {
+                ["username"] = user.Username,
+                ["email"] = user.Email,
+                ["fullName"] = user.FullName
+            },
+            cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BookSummaryDto>> GetUserBooksAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var books = await _db.Books
+            .AsNoTracking()
+            .Where(b => b.OwnerUserId == userId && !b.IsDeleted)
+            .OrderByDescending(b => b.CreatedAt)
+            .Select(b => new BookSummaryDto(
+                b.Id,
+                b.Title,
+                b.Status,
+                b.TotalChunks,
+                b.ProcessedChunks,
+                b.ErrorMessage,
+                b.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        return books;
     }
 
     /// <inheritdoc />

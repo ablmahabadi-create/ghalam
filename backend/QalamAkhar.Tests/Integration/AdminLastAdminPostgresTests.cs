@@ -42,6 +42,7 @@ public sealed class AdminLastAdminPostgresTests
             new UpdateRoleRequestValidator(),
             new ReplaceRolePermissionsRequestValidator(),
             new CreateUserRequestValidator(),
+            new UpdateUserRequestValidator(),
             new ReplaceUserRolesRequestValidator(),
             new Actor(actorId));
 

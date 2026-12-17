@@ -41,6 +41,7 @@ public sealed class AuditLogPostgresTests
             new UpdateRoleRequestValidator(),
             new ReplaceRolePermissionsRequestValidator(),
             new CreateUserRequestValidator(),
+            new UpdateUserRequestValidator(),
             new ReplaceUserRolesRequestValidator(),
             new Actor(actorId),
             new AuditLogService(db, new Actor(actorId), new DateTimeService()));

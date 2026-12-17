@@ -165,3 +165,10 @@
 - **تغییرات**: موجودیت/پیکربندی/migration/service/controller/DI؛ frontend preferences helpers و ادغام در DataTable.
 - **تست**: dotnet test 158/158 پاس؛ migration OK؛ tsc exit 0؛ next build OK.
 - **commit**: (pending)
+
+## 2026-12-17 — ADM-050
+
+- هدف: تکمیل فهرست/جزئیات کاربران، ایجاد، ویرایش، وضعیت، نقش‌ها، خلاصهٔ کتاب‌های مجاز، یکتایی و حفظ مالکیت در غیرفعال‌سازی.
+- تغییرات: backend GET/PUT /api/admin/users/{id} و GET /api/admin/users/{id}/books؛ UpdateUserRequest + validator؛ AuditOperations.UserUpdate؛ frontend UserDetail از endpoint جزئیات + نمایش کتاب‌ها.
+- تست: dotnet build 0/0؛ dotnet test AdminServiceTests 36/36؛ tsc exit 0؛ next build OK.
+- commit: (pending)

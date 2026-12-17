@@ -45,6 +45,7 @@ public sealed class AdminServiceTests
             new UpdateRoleRequestValidator(),
             new ReplaceRolePermissionsRequestValidator(),
             new CreateUserRequestValidator(),
+            new UpdateUserRequestValidator(),
             new ReplaceUserRolesRequestValidator(),
             currentUser,
             audit);

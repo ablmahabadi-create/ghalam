@@ -24,7 +24,7 @@ import { Select } from '@/components/ui/select'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { ROUTES } from '@/lib/constants'
 import { cn } from '@/lib/utils'
-import { getInitials, type AdminRole, type AdminUser } from './types'
+import { getInitials, type AdminRole, type AdminUser, type AdminBookSummary } from './types'
 
 type TabKey = 'profile' | 'roles'
 
@@ -44,6 +44,7 @@ export function UserDetail() {
 
   const [user, setUser] = useState<AdminUser | null>(null)
   const [roles, setRoles] = useState<AdminRole[]>([])
+  const [books, setBooks] = useState<AdminBookSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<TabKey>('profile')
@@ -55,12 +56,14 @@ export function UserDetail() {
     setIsLoading(true)
     setError(null)
     try {
-      const [userList, roleList] = await Promise.all([
-        apiGet<AdminUser[]>('/api/admin/users'),
+      const [userData, roleList, bookList] = await Promise.all([
+        apiGet<AdminUser>(`/api/admin/users/${userId}`),
         apiGet<AdminRole[]>('/api/admin/roles').catch(() => [] as AdminRole[]),
+        apiGet<AdminBookSummary[]>(`/api/admin/users/${userId}/books`).catch(() => [] as AdminBookSummary[]),
       ])
       setRoles(roleList)
-      setUser(userList.find((item) => item.id === userId) ?? null)
+      setUser(userData)
+      setBooks(bookList)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'بارگذاری کاربر ناموفق بود')
     } finally {
@@ -259,6 +262,26 @@ export function UserDetail() {
                   <dd>{user.permissions.length}</dd>
                 </div>
               </dl>
+              <div className="mb-5 space-y-2">
+                <h3 className="text-sm font-semibold text-foreground">کتاب‌های کاربر</h3>
+                {books.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">کتابی برای این کاربر ثبت نشده است.</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {books.map((book) => (
+                      <li
+                        key={book.id}
+                        className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm"
+                      >
+                        <span className="font-medium text-foreground">{book.title}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {book.status} · {book.processedChunks}/{book.totalChunks}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
               <Button variant="secondary" onClick={() => setShowEdit(true)}>
                 ویرایش اطلاعات کاربر
               </Button>

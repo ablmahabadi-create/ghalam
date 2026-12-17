@@ -1,4 +1,5 @@
 using QalamAkhar.Application.Features.Admin.DTOs;
+using QalamAkhar.Application.Features.Books.DTOs;
 using QalamAkhar.Application.Features.Auth.DTOs;
 
 namespace QalamAkhar.Application.Features.Admin.Services;
@@ -29,6 +30,15 @@ public interface IAdminService
 
     /// <summary>فهرست همه کاربران همراه با نقش‌ها و مجوزها.</summary>
     Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>دریافت جزئیات یک کاربر.</summary>
+    Task<UserDto> GetUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>ویرایش اطلاعات کاربر (نام، ایمیل، نام کاربری).</summary>
+    Task<UserDto> UpdateUserAsync(Guid userId, UpdateUserRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>خلاصهٔ کتاب‌های متعلق به کاربر (مالکیت).</summary>
+    Task<IReadOnlyList<QalamAkhar.Application.Features.Books.DTOs.BookSummaryDto>> GetUserBooksAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>ایجاد کاربر جدید با نقش‌های اختیاری.</summary>
     Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);

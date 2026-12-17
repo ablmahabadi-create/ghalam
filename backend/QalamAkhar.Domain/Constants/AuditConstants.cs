@@ -16,6 +16,7 @@ public static class AuditOperations
     public const string RoleDelete = "Role.Delete";
     public const string RolePermissionsReplace = "Role.PermissionsReplace";
     public const string UserCreate = "User.Create";
+    public const string UserUpdate = "User.Update";
     public const string UserStatusChange = "User.StatusChange";
     public const string UserRoleAssign = "User.RoleAssign";
     public const string AccessDenied = "Access.Denied";

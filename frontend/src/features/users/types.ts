@@ -19,6 +19,17 @@ export interface AdminRole {
   menuIds: string[]
 }
 
+/** خلاصهٔ کتاب (هم‌راستا با BookSummaryDto بک‌اند). */
+export interface AdminBookSummary {
+  id: string
+  title: string
+  status: string
+  totalChunks: number
+  processedChunks: number
+  errorMessage: string | null
+  createdAtUtc: string
+}
+
 /** مجوز سامانه (هم‌راستا با PermissionDto بک‌اند). */
 export interface AdminPermission {
   id: string
