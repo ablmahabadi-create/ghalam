@@ -26,7 +26,7 @@ import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { Card, CardFooter, CardHeader, CardTable } from '@/components/ui/card'
 import { Dropdown, DropdownItem, DropdownSeparator } from '@/components/ui/dropdown'
-import type { AdminPermission, AdminRole } from '@/features/users/types'
+import type { AdminPermission, AdminRole, AdminUser } from '@/features/users/types'
 
 const PAGE_SIZES = [5, 10, 25, 50]
 
@@ -37,6 +37,7 @@ export function RoleManagement() {
 
   const [roles, setRoles] = useState<AdminRole[]>([])
   const [permissions, setPermissions] = useState<AdminPermission[]>([])
+  const [users, setUsers] = useState<AdminUser[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -53,12 +54,14 @@ export function RoleManagement() {
     setIsLoading(true)
     setError(null)
     try {
-      const [roleList, permissionList] = await Promise.all([
+      const [roleList, permissionList, userList] = await Promise.all([
         apiGet<AdminRole[]>('/api/admin/roles'),
         apiGet<AdminPermission[]>('/api/admin/permissions').catch(() => [] as AdminPermission[]),
+        apiGet<AdminUser[]>('/api/admin/users').catch(() => [] as AdminUser[]),
       ])
       setRoles(roleList)
       setPermissions(permissionList)
+      setUsers(userList)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'بارگذاری نقش‌ها ناموفق بود')
     } finally {
@@ -334,6 +337,7 @@ export function RoleManagement() {
         <RoleDialog
           role={editing}
           permissions={permissions}
+          users={users}
           onClose={() => {
             setShowCreate(false)
             setEditing(null)
@@ -369,32 +373,57 @@ export function RoleManagement() {
 function RoleDialog({
   role,
   permissions,
+  users,
   onClose,
   onSaved,
   onError,
 }: {
   role: AdminRole | null
   permissions: AdminPermission[]
+  users: AdminUser[]
   onClose: () => void
   onSaved: () => Promise<void>
   onError: (message: string) => void
 }) {
+  const isSystem = Boolean(role?.isSystemRole)
   const [name, setName] = useState(role?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? '')
   const [selected, setSelected] = useState<Set<string>>(
     new Set(permissions.filter((p) => role?.permissions.includes(p.key)).map((p) => p.id)),
   )
+  const [permSearch, setPermSearch] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
+  const affectedUsers = useMemo(
+    () => (role ? users.filter((u) => u.roles.includes(role.name)) : []),
+    [role, users],
+  )
+
+  const initialIds = useMemo(
+    () => new Set(permissions.filter((p) => role?.permissions.includes(p.key)).map((p) => p.id)),
+    [permissions, role],
+  )
+
+  const addedPerms = useMemo(
+    () => permissions.filter((p) => selected.has(p.id) && !initialIds.has(p.id)),
+    [permissions, selected, initialIds],
+  )
+  const removedPerms = useMemo(
+    () => permissions.filter((p) => !selected.has(p.id) && initialIds.has(p.id)),
+    [permissions, selected, initialIds],
+  )
+
   const grouped = useMemo(() => {
+    const query = permSearch.trim().toLowerCase()
     const map = new Map<string, AdminPermission[]>()
     for (const permission of permissions) {
+      if (query && !permission.key.toLowerCase().includes(query) && !(permission.description ?? '').toLowerCase().includes(query)) continue
       const list = map.get(permission.group) ?? []
       list.push(permission)
       map.set(permission.group, list)
     }
     return [...map.entries()]
-  }, [permissions])
+  }, [permissions, permSearch])
 
   function toggle(permissionId: string): void {
     setSelected((previous) => {
@@ -412,7 +441,9 @@ function RoleDialog({
       const saved = isEdit
         ? await apiPut<AdminRole>(`/api/admin/roles/${role!.id}`, { name, description })
         : await apiPost<AdminRole>('/api/admin/roles', { name, description })
-      await apiPut(`/api/admin/roles/${saved.id}/permissions`, { permissionIds: [...selected] })
+      if (!isSystem) {
+        await apiPut(`/api/admin/roles/${saved.id}/permissions`, { permissionIds: [...selected] })
+      }
       await onSaved()
     } catch (err) {
       onError(err instanceof Error ? err.message : 'ذخیرهٔ نقش ناموفق بود')
@@ -424,9 +455,14 @@ function RoleDialog({
   return (
     <Modal title={role ? 'ویرایش نقش' : 'افزودن نقش'} onClose={onClose} className="max-w-xl">
       <div className="space-y-4">
+        {isSystem && (
+          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            نقش سیستمی است؛ نام و مجوزهای آن قابل تغییر نیستند.
+          </p>
+        )}
         <div className="space-y-1.5">
           <label className="text-sm font-medium text-foreground">نام نقش</label>
-          <Input value={name} onChange={(event) => setName(event.target.value)} required />
+          <Input value={name} onChange={(event) => setName(event.target.value)} required disabled={isSystem} />
         </div>
         <div className="space-y-1.5">
           <label className="text-sm font-medium text-foreground">توضیحات</label>
@@ -438,6 +474,12 @@ function RoleDialog({
         </div>
         <div className="space-y-2">
           <label className="text-sm font-medium text-foreground">مجوزها</label>
+          <Input
+            placeholder="جستجوی مجوزها"
+            value={permSearch}
+            onChange={(event) => setPermSearch(event.target.value)}
+            className="mb-2"
+          />
           <div className="max-h-64 space-y-3 overflow-y-auto rounded-md border border-input p-3">
             {grouped.length === 0 ? (
               <p className="text-sm text-muted-foreground">مجوزی یافت نشد.</p>
@@ -467,6 +509,7 @@ function RoleDialog({
                         checked={selected.has(permission.id)}
                         onChange={() => toggle(permission.id)}
                         className="mt-1 accent-primary"
+                        disabled={isSystem}
                       />
                     </label>
                   ))}
@@ -475,6 +518,22 @@ function RoleDialog({
             )}
           </div>
         </div>
+        {(addedPerms.length > 0 || removedPerms.length > 0 || affectedUsers.length > 0) && (
+          <div className="rounded-md border border-border bg-muted/30 p-3 text-xs">
+            <p className="mb-1 font-medium text-foreground">پیش‌نمایش تأثیر</p>
+            {addedPerms.length > 0 && (
+              <p className="text-success">+ {addedPerms.map((p) => p.key).join('، ')}</p>
+            )}
+            {removedPerms.length > 0 && (
+              <p className="text-destructive">- {removedPerms.map((p) => p.key).join('، ')}</p>
+            )}
+            {affectedUsers.length > 0 && (
+              <p className="mt-1 text-muted-foreground">
+                کاربران تحت تأثیر: {affectedUsers.map((u) => u.username).join('، ')}
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex items-center justify-between pt-1">
           <span className="text-xs text-muted-foreground">{selected.size} مجوز انتخاب شده</span>
           <div className="flex gap-2">

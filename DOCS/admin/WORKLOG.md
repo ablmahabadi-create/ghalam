@@ -172,3 +172,9 @@
 - تغییرات: backend GET/PUT /api/admin/users/{id} و GET /api/admin/users/{id}/books؛ UpdateUserRequest + validator؛ AuditOperations.UserUpdate؛ frontend UserDetail از endpoint جزئیات + نمایش کتاب‌ها.
 - تست: dotnet build 0/0؛ dotnet test AdminServiceTests 36/36؛ tsc exit 0؛ next build OK.
 - commit: (pending)
+
+## 2026-12-17 — ADM-051
+
+- هدف: نقش‌ها و ماتریس مجوزها با گروه‌بندی، جست‌وجو، پیش‌نمایش تأثیر، محدودیت نقش سیستمی.
+- تغییرات: frontend RoleDialog جست‌وجوی مجوز + پیش‌نمایش تأثیر + غیرفعال‌سازی ویرایش نقش سیستمی.
+- تست: tsc exit 0; next build OK.
