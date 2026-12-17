@@ -202,3 +202,9 @@
 - هدف: صفحهٔ جزئیات کتاب مدیریتی.
 - تغییرات: backend detail endpoint + frontend /admin/books/[id] + docs.
 - تست: dotnet build 0/0; tsc exit 0; next build OK.
+
+## 2026-12-17 — ADM-062
+
+- هدف: تفکیک دسترسی فراداده از محتوا.
+- تغییرات: بدون تغییر کد (پیش‌فرض منع از طریق مالکیت).
+- تست: dotnet build 0/0.
