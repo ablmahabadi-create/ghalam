@@ -7,6 +7,8 @@ import { Bell, LogOut, Menu, User } from 'lucide-react'
 import { useAuth } from '@/hooks/use-auth'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { AdminSidebar } from '@/components/layout/admin-sidebar'
+import { AdminBreadcrumb } from '@/components/layout/admin-breadcrumb'
+import { AdminPageSearch } from '@/components/layout/admin-page-search'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { PERMISSIONS, ROUTES } from '@/lib/constants'
@@ -71,6 +73,7 @@ function AdminNavbar({
             پنل سایت
           </Link>
         )}
+        <AdminPageSearch />
         <ThemeToggle />
         <Button variant="ghost" size="icon" aria-label="اعلان‌ها" title="اعلان‌ها">
           <Bell className="h-4 w-4" />
@@ -211,6 +214,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       >
         <AdminNavbar onToggleSidebar={() => setSidebarOpen(true)} hasSiteAccess={hasSiteAccess} />
         <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-5 lg:px-6">
+          <AdminBreadcrumb />
           {children}
         </main>
       </div>

@@ -125,3 +125,11 @@
 - **تغییرات**: AuditController (GET /api/admin/audit، GET /api/admin/audit/export)، AuditQueryService، DTOs، ثبت IAuditQueryService، صفحهٔ /admin/audit، آیتم منو، تست‌های یکپارچه.
 - **تست**: dotnet build 0/0؛ dotnet test 158/158؛ tsc exit 0؛ next build OK.
 - **commit**: (pending)
+
+## 2026-12-17 — ADM-040
+
+- **شناسه**: ADM-040
+- **هدف**: توسعهٔ پوستهٔ `/admin` با سایدبار مجوزمحور، breadcrumb، جست‌وجوی صفحات مجاز، منوی موبایل، تم و تغییر بین پنل سایت/مدیریت.
+- **تغییرات**: `frontend/src/lib/admin-nav.ts`، `admin-breadcrumb.tsx`، `admin-page-search.tsx`، به‌روزرسانی `admin-shell.tsx`، `ACCESS.md` بخش ۱۰، `evidence/ADM-040.md`.
+- **تست**: tsc --noEmit exit 0؛ next build OK.
+- **commit**: (pending)
