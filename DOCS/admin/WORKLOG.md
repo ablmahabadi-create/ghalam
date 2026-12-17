@@ -214,3 +214,9 @@
 - هدف: تلاش مجدد پردازش.
 - تغییرات: endpoint retry + frontend button.
 - تست: dotnet build 0/0; tsc exit 0; next build OK.
+
+## 2026-12-17 — ADM-064
+
+- هدف: سطل زبالهٔ کتاب.
+- تغییرات: soft delete/restore endpoints + UI.
+- تست: dotnet build 0/0; tsc exit 0; next build OK.

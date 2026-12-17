@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { ChevronLeft, LoaderCircle } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { apiGet, apiPost } from '@/lib/api/client'
+import { apiDelete, apiGet, apiPost } from '@/lib/api/client'
 import { Spinner } from '@/components/ui/spinner'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -47,6 +47,7 @@ export default function AdminBookDetailPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isRetrying, setIsRetrying] = useState(false)
+  const [isTrashing, setIsTrashing] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -91,6 +92,39 @@ export default function AdminBookDetailPage() {
               <div><span className="text-muted-foreground">نویسنده: </span>{book.author ?? '-'}</div>
               <div><span className="text-muted-foreground">مالک: </span>{book.ownerUsername ?? book.ownerUserId}</div>
               <div><span className="text-muted-foreground">وضعیت: </span><Badge variant="outline">{book.status}</Badge></div>
+              {book.isDeleted ? (
+                <Button variant="secondary" size="sm" disabled={isTrashing} onClick={async () => {
+                  setIsTrashing(true)
+                  try {
+                    await apiPost(`/api/admin/books/${id}/restore`, {})
+                    const data = await apiGet<BookDetail>(`/api/admin/books/${id}`)
+                    setBook(data)
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'بازگردانی ناموفق بود')
+                  } finally {
+                    setIsTrashing(false)
+                  }
+                }}>
+                  بازگردانی از سطل زباله
+                </Button>
+              ) : (
+                <Button variant="danger" size="sm" disabled={isTrashing} onClick={async () => {
+                  if (!confirm('کتاب به سطل زباله منتقل شود؟')) return
+                  setIsTrashing(true)
+                  try {
+                    await apiDelete(`/api/admin/books/${id}`)
+                    const data = await apiGet<BookDetail>(`/api/admin/books/${id}`)
+                    setBook(data)
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'انتقال به سطل زباله ناموفق بود')
+                  } finally {
+                    setIsTrashing(false)
+                  }
+                }}>
+                  انتقال به سطل زباله
+                </Button>
+              )}
+
               {book.status === 'Failed' && (
                 <Button variant="secondary" size="sm" disabled={isRetrying} onClick={async () => {
                   setIsRetrying(true)

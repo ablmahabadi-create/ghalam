@@ -545,6 +545,43 @@ public sealed class AdminService : IAdminService
     }
 
     /// <inheritdoc />
+    public async Task TrashBookAsync(Guid bookId, CancellationToken cancellationToken = default)
+    {
+        var book = await _db.Books
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(b => b.Id == bookId, cancellationToken);
+        if (book is null)
+        {
+            throw new NotFoundException("کتاب موردنظر یافت نشد.");
+        }
+        if (book.IsDeleted)
+        {
+            return;
+        }
+        book.IsDeleted = true;
+        book.DeletedAt = _dateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task RestoreBookAsync(Guid bookId, CancellationToken cancellationToken = default)
+    {
+        var book = await _db.Books
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(b => b.Id == bookId, cancellationToken);
+        if (book is null)
+        {
+            throw new NotFoundException("کتاب موردنظر یافت نشد.");
+        }
+        if (book.IsDeleted)
+        {
+            book.IsDeleted = false;
+            book.DeletedAt = null;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    /// <inheritdoc />
     public Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default) =>
         AuditGuardedAsync(
             AuditOperations.UserCreate,

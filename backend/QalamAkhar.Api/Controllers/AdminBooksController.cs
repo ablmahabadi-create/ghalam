@@ -50,4 +50,20 @@ public sealed class AdminBooksController : ControllerBase
         _channel.Writer.TryWrite(id);
         return Ok(ApiResponse<object?>.Ok(null, "تلاش مجدد پردازش ثبت شد."));
     }
+
+    [HttpDelete("{id:guid}")]
+    [HasPermission(Permissions.BooksTrashManage)]
+    public async Task<ActionResult<IApiResponse<object?>>> Trash(Guid id, CancellationToken cancellationToken = default)
+    {
+        await _admin.TrashBookAsync(id, cancellationToken);
+        return Ok(ApiResponse<object?>.Ok(null, "کتاب به سطل زباله منتقل شد."));
+    }
+
+    [HttpPost("{id:guid}/restore")]
+    [HasPermission(Permissions.BooksTrashManage)]
+    public async Task<ActionResult<IApiResponse<object?>>> Restore(Guid id, CancellationToken cancellationToken = default)
+    {
+        await _admin.RestoreBookAsync(id, cancellationToken);
+        return Ok(ApiResponse<object?>.Ok(null, "کتاب بازگردانی شد."));
+    }
 }
