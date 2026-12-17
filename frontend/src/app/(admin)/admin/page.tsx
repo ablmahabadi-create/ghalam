@@ -1,7 +1,9 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
+import { apiGet } from '@/lib/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PERMISSIONS, ROUTES } from '@/lib/constants'
@@ -10,6 +12,14 @@ import { Users, Shield, KeyRound, LayoutGrid, ArrowLeft } from 'lucide-react'
 /** خانهٔ پنل مدیریت — ناحیهٔ جدا از پنل سایت. */
 export default function AdminHomePage() {
   const { user, hasPermission } = useAuth()
+  const [dashboard, setDashboard] = useState<any>(null)
+
+  useEffect(() => {
+    if (!hasPermission('Admin.Stats.View')) return
+    let cancelled = false
+    apiGet<any>('/api/admin/dashboard').then((d) => { if (!cancelled) setDashboard(d) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [hasPermission])
 
   const quickLinks = [
     { href: ROUTES.adminUsers, label: 'مدیریت کاربران', permission: PERMISSIONS.usersManage, icon: Users, desc: 'ایجاد، ویرایش و غیرفعال‌سازی حساب‌ها' },
@@ -88,6 +98,15 @@ export default function AdminHomePage() {
           )
         })}
       </section>
+
+      {dashboard && (
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">کاربران فعال</div><div className="text-2xl font-bold">{dashboard.activeUsers}</div></CardContent></Card>
+          <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">کل کتاب‌ها</div><div className="text-2xl font-bold">{dashboard.totalBooks}</div></CardContent></Card>
+          <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">پردازش ناموفق</div><div className="text-2xl font-bold">{dashboard.failedProcessing}</div></CardContent></Card>
+          <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">کل نسخه‌ها</div><div className="text-2xl font-bold">{dashboard.totalRevisions}</div></CardContent></Card>
+        </section>
+      )}
 
       {/* دسترسی سریع */}
       {quickLinks.length > 0 && (

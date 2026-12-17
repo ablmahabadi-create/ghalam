@@ -718,6 +718,19 @@ public sealed class AdminService : IAdminService
         entity.CreatedAt);
 
     /// <inheritdoc />
+    public async Task<AdminDashboardDto> GetDashboardAsync(CancellationToken cancellationToken = default)
+    {
+        var activeUsers = await _db.Users.AsNoTracking().CountAsync(u => u.IsActive, cancellationToken);
+        var books = await _db.Books.AsNoTracking().ToListAsync(cancellationToken);
+        var totalRevisions = await _db.ChapterRevisions.AsNoTracking().CountAsync(cancellationToken);
+        var failed = books.Count(b => b.Status == BookStatus.Failed);
+        var byStatus = books
+            .GroupBy(b => b.Status.ToString())
+            .ToDictionary(g => g.Key, g => g.Count());
+        return new AdminDashboardDto(activeUsers, books.Count, failed, totalRevisions, byStatus);
+    }
+
+    /// <inheritdoc />
     public Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default) =>
         AuditGuardedAsync(
             AuditOperations.UserCreate,

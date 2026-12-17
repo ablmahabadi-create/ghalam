@@ -35,6 +35,45 @@ public sealed class AdminBooksController : ControllerBase
         return Ok(ApiResponse<IReadOnlyList<AdminBookListItemDto>>.Ok(result));
     }
 
+    [HttpGet("export.csv")]
+    [HasPermission(Permissions.BooksMetadataView)]
+    public async Task<IActionResult> ExportCsv(CancellationToken cancellationToken = default)
+    {
+        var books = await _admin.GetAdminBooksAsync(cancellationToken: cancellationToken);
+        var sb = new System.Text.StringBuilder();
+        sb.Append('\uFEFF');
+        sb.AppendLine("Id,Title,Author,Owner,Status,TotalChunks,ProcessedChunks,CreatedAt");
+        foreach (var b in books)
+        {
+            sb.AppendLine(string.Join(',',
+                Csv(b.Id.ToString()),
+                Csv(b.Title),
+                Csv(b.Author),
+                Csv(b.OwnerUsername ?? b.OwnerUserId.ToString()),
+                Csv(b.Status.ToString()),
+                b.TotalChunks,
+                b.ProcessedChunks,
+                Csv(b.CreatedAtUtc.ToString("O"))));
+        }
+        var bytes = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+        return File(bytes, "text/csv; charset=utf-8", "books.csv");
+    }
+
+    private static string Csv(string? value)
+    {
+        if (value is null) return "";
+        var v = value;
+        if (v.StartsWith("=") || v.StartsWith("+") || v.StartsWith("-") || v.StartsWith("@"))
+        {
+            v = "'" + v;
+        }
+        if (v.Contains(',') || v.Contains('"') || v.Contains('\n'))
+        {
+            v = "\"" + v.Replace("\"", "\"\"") + "\"";
+        }
+        return v;
+    }
+
     [HttpGet("health")]
     [HasPermission(Permissions.BooksHealthView)]
     public async Task<ActionResult<IApiResponse<IReadOnlyList<AdminBookHealthIssueDto>>>> Health(CancellationToken cancellationToken = default)

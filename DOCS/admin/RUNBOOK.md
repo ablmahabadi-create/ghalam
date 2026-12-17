@@ -107,3 +107,29 @@ bash scripts/admin-backup-restore-drill.sh
   `REAL_BOOK_API=1 ADMIN_SEED_PASSWORD_FILE=<فایل رمز مدیر> ADMIN_E2E_BOOKS_DIR=<پوشهٔ uploads API> npx --no-install playwright test e2e/real-book-api.spec.ts e2e/real-book-ownership.spec.ts`
 - قید: API باید با `ASPNETCORE_CONTENTROOT` روی پوشهٔ ایزوله و `ConnectionStrings__Default` فقط به بانک ایزوله اجرا شود؛ Next با build تولیدی (`npm run start`) روی 3000.
 - این ابزارها بین بازنشانی ماشین ماندگار نیستند؛ `evidence/ADM-023.md` مراحل بازسازی را دارد.
+
+## ADM-093 — راهنمای عملیات (خلاصه)
+
+### پیش‌نیاز
+- .NET SDK 10، PostgreSQL 17، Node 24.
+- متغیرهای لازم: `CONVEX_DEPLOY_KEY` (در صورت استقرار)، `ConnectionStrings__Default`.
+
+### راه‌اندازی Linux
+1. نصب ابزارها در `/tmp/qalam-tools`.
+2. اجرای PostgreSQL روی 127.0.0.1:55432.
+3. اجرای migration: `dotnet ef database update`.
+4. Seed: `dotnet run --project backend/QalamAkhar.DbTool -- setup --connection "..." --yes`.
+5. اجرای API و Frontend.
+
+### راه‌اندازی Windows
+- همان مراحل با مسیرهای ویندوزی.
+
+### backup/restore
+- استفاده از pg_dump/pg_restore یا DbTool.
+- فایل‌های اصلی در storage path.
+
+### rollback
+- بازگشت به commit قبلی و اجرای migrationهای قبلی.
+
+### محدودیت‌ها
+- بدون اتصال به بانک واقعی در CI.
