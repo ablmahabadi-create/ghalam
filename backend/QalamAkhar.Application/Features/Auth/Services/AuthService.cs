@@ -170,6 +170,34 @@ public sealed class AuthService : IAuthService
         return MapUser(user);
     }
 
+    public async Task<IReadOnlyList<SessionDto>> GetSessionsAsync(Guid userId, Guid? currentSessionId, CancellationToken cancellationToken = default)
+    {
+        var tokens = await _db.RefreshTokens
+            .AsNoTracking()
+            .Where(t => t.UserId == userId)
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        return tokens.Select(t => new SessionDto(
+            t.Id,
+            t.CreatedAt,
+            t.ExpiresAt,
+            t.RevokedAt,
+            currentSessionId.HasValue && t.Id == currentSessionId.Value)).ToList();
+    }
+
+    public async Task RevokeSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        var token = await _db.RefreshTokens
+            .SingleOrDefaultAsync(t => t.Id == sessionId && t.UserId == userId, cancellationToken);
+        if (token is null) return;
+        if (token.RevokedAt is null)
+        {
+            token.RevokedAt = _dateTime.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     public async Task ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.CurrentPassword) || string.IsNullOrWhiteSpace(request.NewPassword))

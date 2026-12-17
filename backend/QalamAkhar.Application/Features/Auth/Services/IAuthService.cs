@@ -21,4 +21,10 @@ public interface IAuthService
 
     /// <summary>تغییر رمز کاربر جاری و برداشتن الزام تغییر رمز اولیه.</summary>
     Task ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>فهرست نشست‌های کاربر (بدون افشای توکن).</summary>
+    Task<IReadOnlyList<SessionDto>> GetSessionsAsync(Guid userId, Guid? currentSessionId, CancellationToken cancellationToken = default);
+
+    /// <summary>لغو یک نشست کاربر.</summary>
+    Task RevokeSessionAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default);
 }

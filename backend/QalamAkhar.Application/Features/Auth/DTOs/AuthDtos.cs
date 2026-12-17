@@ -27,6 +27,14 @@ public sealed record UserDto(
     IReadOnlyList<MenuNodeDto> AdminMenus,
     bool MustChangePassword = false);
 
+/// <summary>نشست فعال کاربر (بدون افشای توکن).</summary>
+public sealed record SessionDto(
+    Guid Id,
+    DateTime CreatedAtUtc,
+    DateTime ExpiresAtUtc,
+    DateTime? RevokedAtUtc,
+    bool IsCurrent);
+
 /// <summary>پاسخ موفق ورود یا تمدید نشست.</summary>
 public sealed record LoginResponse(
     string AccessToken,

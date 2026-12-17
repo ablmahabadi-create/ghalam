@@ -1,19 +1,59 @@
 'use client'
 
 import Link from 'next/link'
-import { ChevronLeft, User } from 'lucide-react'
+import { ChevronLeft, KeyRound, LogOut, Shield, User } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { apiDelete, apiGet } from '@/lib/api/client'
 import { useAuth } from '@/hooks/use-auth'
 import { Avatar } from '@/components/ui/avatar'
 import { Badge, BadgeDot } from '@/components/ui/badge'
+import { Alert } from '@/components/ui/alert'
+import { Spinner } from '@/components/ui/spinner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { getInitials } from '@/features/users/types'
 import { DesignSettingsPanel } from '@/components/settings/design-settings-panel'
 import { AdminPrintDefaultsPanel } from '@/components/admin/print-defaults-panel'
 
 /** پروفایل کاربر جاری در پنل مدیریت (جدا از حساب پنل سایت در /library/account). */
+interface Session {
+  id: string
+  createdAtUtc: string
+  expiresAtUtc: string
+  revokedAtUtc: string | null
+  isCurrent: boolean
+}
+
 export default function AdminAccountPage() {
   const { user, isLoading } = useAuth()
+  const [sessions, setSessions] = useState<Session[]>([])
+  const [loadingSessions, setLoadingSessions] = useState(false)
+
+  const loadSessions = useCallback(async () => {
+    setLoadingSessions(true)
+    try {
+      const data = await apiGet<Session[]>('/api/auth/sessions')
+      setSessions(data)
+    } catch {
+      setSessions([])
+    } finally {
+      setLoadingSessions(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadSessions()
+  }, [loadSessions])
+
+  async function revoke(id: string): Promise<void> {
+    try {
+      await apiDelete(`/api/auth/sessions/${id}`)
+      await loadSessions()
+    } catch {
+      // ignore
+    }
+  }
 
   return (
     <div>
@@ -64,6 +104,13 @@ export default function AdminAccountPage() {
           </>
         )}
       </div>
+
+      {user?.mustChangePassword && (
+        <Alert variant="warning" className="mb-5">
+          <span>ورود اولیه: لطفاً رمز عبور خود را تغییر دهید.</span>
+          <Link href="/settings/password" className="ms-2 font-medium underline">تغییر رمز</Link>
+        </Alert>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
@@ -137,6 +184,54 @@ export default function AdminAccountPage() {
                   <span className="text-sm text-muted-foreground">بدون مجوز</span>
                 )}
               </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="mt-5">
+        <Card>
+          <CardHeader>
+            <h2 className="text-base font-semibold">امنیت و نشست‌ها</h2>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">تغییر رمز عبور</span>
+              <Link href="/settings/password">
+                <Button variant="secondary" size="sm">
+                  <KeyRound className="size-4" /> تغییر رمز
+                </Button>
+              </Link>
+            </div>
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase text-muted-foreground/70">نشست‌ها</div>
+              {loadingSessions ? (
+                <Spinner />
+              ) : sessions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">نشستی یافت نشد.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {sessions.map((s) => (
+                    <li key={s.id} className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-foreground">نشست</span>
+                          {s.isCurrent && <Badge variant="success" appearance="ghost">جاری</Badge>}
+                          {s.revokedAtUtc && <Badge variant="outline">لغو شده</Badge>}
+                        </div>
+                        <div className="text-xs text-muted-foreground" dir="ltr">
+                          ایجاد: {new Date(s.createdAtUtc).toLocaleString()} · انقضا: {new Date(s.expiresAtUtc).toLocaleString()}
+                        </div>
+                      </div>
+                      {!s.revokedAtUtc && !s.isCurrent && (
+                        <Button variant="ghost" size="sm" onClick={() => void revoke(s.id)}>
+                          <LogOut className="size-3.5 text-destructive" /> لغو
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </CardContent>
         </Card>
