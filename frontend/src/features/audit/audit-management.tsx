@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, LoaderCircle, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, LoaderCircle, X } from 'lucide-react'
 import { apiGet, apiDownload, saveBlob } from '@/lib/api/client'
 import { useAuth } from '@/hooks/use-auth'
 import { PERMISSIONS } from '@/lib/constants'
@@ -11,8 +11,9 @@ import { Select } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Alert } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
-import { Card, CardFooter, CardHeader, CardTable } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
+import { Card, CardHeader } from '@/components/ui/card'
+import { DataTable } from '@/components/admin/data-table'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
 import type { AuditLogEntry, PagedAuditResult } from './audit-types'
 
 const PAGE_SIZES = [10, 25, 50, 100]
@@ -27,7 +28,18 @@ export function AuditManagement() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [operation, setOperation] = useState('')
+  const { state: urlState, setPartial: setUrlPartial } = useTableUrlState({
+    page: 1,
+    pageSize: 25,
+    allowedPageSizes: PAGE_SIZES,
+  })
+  const page = urlState.page
+  const pageSize = urlState.pageSize
+  const operation = urlState.search
+  const setOperation = (v: string) => setUrlPartial({ search: v })
+  const setPage = (p: number) => setUrlPartial({ page: p })
+  const setPageSize = (s: number) => setUrlPartial({ pageSize: s })
+
   const [outcome, setOutcome] = useState('')
   const [actor, setActor] = useState('')
   const [targetType, setTargetType] = useState('')
@@ -35,10 +47,8 @@ export function AuditManagement() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
 
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(25)
-
   const [isExporting, setIsExporting] = useState(false)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const buildQuery = useCallback(() => {
     const params = new URLSearchParams()
@@ -74,7 +84,6 @@ export function AuditManagement() {
 
   const items = result?.items ?? []
   const totalCount = result?.totalCount ?? 0
-  const pageCount = Math.max(1, Math.ceil(totalCount / pageSize))
 
   async function handleExport(): Promise<void> {
     if (!canExport) return
@@ -98,6 +107,69 @@ export function AuditManagement() {
       setIsExporting(false)
     }
   }
+
+  const columns = useMemo(
+    () => [
+      {
+        key: 'occurredAtUtc',
+        header: 'زمان (UTC)',
+        sortable: true,
+        render: (e: AuditLogEntry) => (
+          <span className="text-xs text-muted-foreground" dir="ltr">
+            {new Date(e.occurredAtUtc).toLocaleString('fa-IR', { timeZone: 'UTC' })}
+          </span>
+        ),
+      },
+      {
+        key: 'actorUsername',
+        header: 'عامل',
+        render: (e: AuditLogEntry) => (
+          <div>
+            <div className="text-sm font-medium text-foreground">{e.actorUsername || '-'}</div>
+            <div className="text-xs text-muted-foreground">{e.actorRole ?? ''}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'operation',
+        header: 'عملیات',
+        render: (e: AuditLogEntry) => <span className="text-sm text-foreground">{e.operation}</span>,
+      },
+      {
+        key: 'targetType',
+        header: 'هدف',
+        render: (e: AuditLogEntry) => (
+          <span className="text-xs text-muted-foreground">
+            {e.targetType}
+            {e.targetId ? `: ${e.targetId}` : ''}
+          </span>
+        ),
+      },
+      {
+        key: 'outcome',
+        header: 'نتیجه',
+        render: (e: AuditLogEntry) => (
+          <Badge
+            variant={e.outcome === 'Success' ? 'success' : e.outcome === 'Denied' ? 'warning' : 'destructive'}
+            appearance="ghost"
+          >
+            {e.outcome}
+          </Badge>
+        ),
+      },
+      {
+        key: 'correlationId',
+        header: 'Correlation',
+        defaultVisible: false,
+        render: (e: AuditLogEntry) => (
+          <span className="text-xs text-muted-foreground" dir="ltr">
+            {e.correlationId ?? ''}
+          </span>
+        ),
+      },
+    ],
+    [],
+  )
 
   if (!canView) {
     return (
@@ -147,15 +219,16 @@ export function AuditManagement() {
       )}
 
       <Card>
-        <CardHeader className="flex-col items-stretch py-5 sm:flex-row sm:items-center">
-          <div className="flex flex-col items-stretch justify-between gap-2.5 sm:flex-row sm:items-center">
-            <Input
-              placeholder="عملیات"
-              value={operation}
-              onChange={(e) => setOperation(e.target.value)}
-              className="w-full sm:w-36"
-            />
-            <Select value={outcome} onChange={(e) => setOutcome(e.target.value)} className="w-full sm:w-32">
+        <CardHeader className="flex-col items-stretch py-5">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <Select
+              value={outcome}
+              onChange={(e) => {
+                setOutcome(e.target.value)
+                setPage(1)
+              }}
+              className="w-full sm:w-32"
+            >
               <option value="">همهٔ نتایج</option>
               {OUTCOMES.map((o) => (
                 <option key={o} value={o}>
@@ -193,8 +266,6 @@ export function AuditManagement() {
               onChange={(e) => setTo(e.target.value)}
               className="w-full sm:w-44"
             />
-          </div>
-          <div className="flex items-center justify-end gap-2">
             <Button
               variant="secondary"
               onClick={() => {
@@ -210,113 +281,53 @@ export function AuditManagement() {
             >
               پاک‌کردن
             </Button>
-            <Button onClick={() => { setPage(1); void load() }} disabled={isLoading}>
-              <Search className="size-4" />
-              اعمال فیلتر
-            </Button>
           </div>
         </CardHeader>
-
-        <CardTable className="overflow-x-auto">
-          <table className="w-full text-start text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40">
-                <th className="h-10 px-4 text-start font-normal text-accent-foreground">زمان (UTC)</th>
-                <th className="h-10 px-4 text-start font-normal text-accent-foreground">عامل</th>
-                <th className="h-10 px-4 text-start font-normal text-accent-foreground">عملیات</th>
-                <th className="h-10 px-4 text-start font-normal text-accent-foreground">هدف</th>
-                <th className="h-10 px-4 text-start font-normal text-accent-foreground">نتیجه</th>
-                <th className="h-10 px-4 text-start font-normal text-accent-foreground">Correlation</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center">
-                    <Spinner className="mx-auto" />
-                  </td>
-                </tr>
-              ) : items.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-muted-foreground">
-                    رویدادی یافت نشد
-                  </td>
-                </tr>
-              ) : (
-                items.map((entry) => (
-                  <tr key={entry.id} className="border-b border-border transition-colors last:border-0 hover:bg-muted/40">
-                    <td className="px-4 py-3 text-xs text-muted-foreground" dir="ltr">
-                      {new Date(entry.occurredAtUtc).toLocaleString('fa-IR', { timeZone: 'UTC' })}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="text-sm font-medium text-foreground">{entry.actorUsername || '-'}</div>
-                      <div className="text-xs text-muted-foreground">{entry.actorRole ?? ''}</div>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-foreground">{entry.operation}</td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {entry.targetType}
-                      {entry.targetId ? `: ${entry.targetId}` : ''}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={entry.outcome === 'Success' ? 'success' : entry.outcome === 'Denied' ? 'warning' : 'destructive'} appearance="ghost">
-                        {entry.outcome}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground" dir="ltr">
-                      {entry.correlationId ?? ''}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </CardTable>
-
-        <CardFooter className="flex-wrap justify-between gap-2.5 py-3">
-          <div className="flex items-center gap-2.5">
-            <span className="text-sm text-muted-foreground">تعداد در صفحه</span>
-            <Select
-              value={String(pageSize)}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value))
-                setPage(1)
-              }}
-              className="w-fit"
-            >
-              {PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <span className="text-sm text-muted-foreground">
-              {totalCount === 0 ? 0 : (page - 1) * pageSize + 1} - {Math.min(totalCount, page * pageSize)} از {totalCount}
-            </span>
-            <div className="flex items-center gap-0.5">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                disabled={page <= 1}
-                onClick={() => setPage((v) => Math.max(1, v - 1))}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7"
-                disabled={page >= pageCount}
-                onClick={() => setPage((v) => Math.min(pageCount, v + 1))}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-            </div>
-          </div>
-        </CardFooter>
       </Card>
+
+      <div className="mt-4">
+        <DataTable<AuditLogEntry>
+          columns={columns}
+          rows={items}
+          getRowId={(e) => e.id}
+          loading={isLoading}
+          emptyMessage="رویدادی یافت نشد"
+          searchValue={operation}
+          onSearchChange={(v) => {
+            setOperation(v)
+            setPage(1)
+          }}
+          searchPlaceholder="عملیات"
+          sortKey={null}
+          onSortChange={() => {}}
+          pagination={{
+            page,
+            pageSize,
+            total: totalCount,
+            pageSizes: PAGE_SIZES,
+            onPageChange: (p) => setPage(p),
+            onPageSizeChange: (s) => {
+              setPageSize(s)
+              setPage(1)
+            },
+          }}
+          renderRowDetail={(e) => (
+            <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+              <div>
+                <span className="font-medium text-foreground">دلیل: </span>
+                {e.reason ?? '-'}
+              </div>
+              <div className="sm:col-span-2">
+                <span className="font-medium text-foreground">متادیتا: </span>
+                <span dir="ltr">{e.metadataJson ?? '-'}</span>
+              </div>
+            </div>
+          )}
+          expandedId={expandedId}
+          onExpandedChange={setExpandedId}
+          filters={null}
+        />
+      </div>
     </div>
   )
 }

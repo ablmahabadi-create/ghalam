@@ -133,3 +133,11 @@
 - **تغییرات**: `frontend/src/lib/admin-nav.ts`، `admin-breadcrumb.tsx`، `admin-page-search.tsx`، به‌روزرسانی `admin-shell.tsx`، `ACCESS.md` بخش ۱۰، `evidence/ADM-040.md`.
 - **تست**: tsc --noEmit exit 0؛ next build OK.
 - **commit**: (pending)
+
+## 2026-12-17 — ADM-041
+
+- **شناسه**: ADM-041
+- **هدف**: جدول مشترک مدیریت با جست‌وجوی تأخیردار، فیلتر، ترتیب پایدار با کلید دوم، صفحه‌بندی سرور، کنترل ستون‌ها، جزئیات و عملیات گروهی مجاز و حفظ وضعیت غیرحساس در URL.
+- **تغییرات**: `frontend/src/lib/admin/table-query.ts`، `table-query.test.ts`، `frontend/src/hooks/use-table-url-state.ts`، `frontend/src/components/admin/data-table.tsx`، بازنویسی `frontend/src/features/audit/audit-management.tsx` برای استفاده از DataTable، اسکریپت `test:admin-table` در package.json.
+- **تست**: `npm run test:admin-table` 12/12 پاس؛ `tsc --noEmit` exit 0؛ `next build` OK.
+- **commit**: (pending)
