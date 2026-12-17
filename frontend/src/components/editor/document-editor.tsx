@@ -46,7 +46,7 @@ import { buildTextMap, countWords, editorPositionForPlainOffset, isSuggestionSna
 import { acknowledgeRecoveryDraft, deleteRecoveryDraft, listRecoveryDrafts, recoveryTextPreview, writeRecoveryDraft, type StoredRecoveryDraft } from '@/lib/books/recovery-draft'
 import { VIRASTAR_RULE } from '@/lib/proofreading/virastar'
 import { COMPOUND_WORD_RULE } from '@/lib/proofreading/compound-words'
-import { proofreadBookText, suggestionsOverlap } from '@/lib/proofreading/book-proofreading'
+import { analyzeProofreading, suggestionsOverlap } from '@/lib/proofreading/engine'
 import { loadPersianLexicon, type PersianLexicon } from '@/lib/proofreading/persian-lexicon'
 import { chapterSuggestionToSuggestion, chapterToDocument, isSuggestionStale } from '@/lib/editor/chapter-view'
 import type {
@@ -392,7 +392,7 @@ export function DocumentEditor({ initial, book, chapterId, bookChunk, onBookChun
   const previewTextMap = useMemo(() => editorDoc ? buildTextMap(editorDoc) : null, [editorDoc])
   const localSuggestions = useMemo(() => {
     if (!previewTextMap || (book && !styleGuide)) return []
-    return proofreadBookText(previewTextMap, lexicon, book ? styleGuide ?? undefined : undefined)
+    return analyzeProofreading({ text: previewTextMap.text, protectedRanges: previewTextMap.protectedRanges, lexicon, style: book ? styleGuide ?? undefined : undefined })
   }, [previewTextMap, lexicon, book, styleGuide])
   const reviewSuggestions = useMemo(() => [
     ...localSuggestions.filter((item) => !dismissedLocal.has(localSuggestionKey(item))),
