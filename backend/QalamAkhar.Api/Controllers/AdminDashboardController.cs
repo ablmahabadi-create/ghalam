@@ -19,6 +19,13 @@ public sealed class AdminDashboardController : ControllerBase
         _admin = admin;
     }
 
+    [HttpGet("trend")]
+    public async Task<ActionResult<IApiResponse<AdminTrendDto>>> GetTrend([FromQuery] int days = 7, CancellationToken cancellationToken = default)
+    {
+        var result = await _admin.GetTrendAsync(days, cancellationToken);
+        return Ok(ApiResponse<AdminTrendDto>.Ok(result));
+    }
+
     [HttpGet]
     public async Task<ActionResult<IApiResponse<AdminDashboardDto>>> Get(CancellationToken cancellationToken = default)
     {

@@ -731,6 +731,39 @@ public sealed class AdminService : IAdminService
     }
 
     /// <inheritdoc />
+    public async Task<AdminTrendDto> GetTrendAsync(int days, CancellationToken cancellationToken = default)
+    {
+        if (days < 1) days = 7;
+        if (days > 90) days = 90;
+        var tz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
+        var nowTehran = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz).Date;
+        var fromTehran = nowTehran.AddDays(-(days - 1));
+        var fromUtc = TimeZoneInfo.ConvertTimeToUtc(fromTehran, tz);
+
+        var books = await _db.Books.AsNoTracking()
+            .Where(b => b.CreatedAt >= fromUtc)
+            .Select(b => b.CreatedAt)
+            .ToListAsync(cancellationToken);
+        var revisions = await _db.ChapterRevisions.AsNoTracking()
+            .Where(r => r.CreatedAt >= fromUtc)
+            .Select(r => r.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+        var points = new List<AdminTrendPointDto>(days);
+        for (int i = 0; i < days; i++)
+        {
+            var dayTehran = fromTehran.AddDays(i);
+            var nextDayTehran = dayTehran.AddDays(1);
+            var nextDayUtc = TimeZoneInfo.ConvertTimeToUtc(nextDayTehran, tz);
+            var dayUtc = TimeZoneInfo.ConvertTimeToUtc(dayTehran, tz);
+            var booksCount = books.Count(d => d >= dayUtc && d < nextDayUtc);
+            var revCount = revisions.Count(d => d >= dayUtc && d < nextDayUtc);
+            points.Add(new AdminTrendPointDto(dayTehran.ToString("yyyy-MM-dd"), booksCount, revCount));
+        }
+        return new AdminTrendDto(points);
+    }
+
+    /// <inheritdoc />
     public Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default) =>
         AuditGuardedAsync(
             AuditOperations.UserCreate,

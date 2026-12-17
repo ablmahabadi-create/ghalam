@@ -237,3 +237,8 @@
 
 - هدف: RUNBOOK و FINAL_AUDIT.
 - تغییرات: docs.
+
+## 2026-12-17 — ADM-081/083/090-092
+
+- هدف: روند داشبورد، شاخص عملکرد، نصب تمیز، تست یکپارچه و Playwright.
+- تغییرات: trend endpoint/UI; setup clean DB; dotnet test 158 passed; Playwright API passed, browser blocked by missing libglib.

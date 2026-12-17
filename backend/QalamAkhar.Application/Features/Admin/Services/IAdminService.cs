@@ -58,6 +58,7 @@ public interface IAdminService
     Task<IReadOnlyList<QalamAkhar.Application.Features.Books.DTOs.AdminBookHealthIssueDto>> GetBooksHealthAsync(CancellationToken cancellationToken = default);
 
     Task<AdminDashboardDto> GetDashboardAsync(CancellationToken cancellationToken = default);
+    Task<AdminTrendDto> GetTrendAsync(int days, CancellationToken cancellationToken = default);
 
     Task<PrintDefaultDto?> GetPrintDefaultAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<PrintDefaultDto>> GetPrintDefaultHistoryAsync(CancellationToken cancellationToken = default);

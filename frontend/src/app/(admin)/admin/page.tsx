@@ -13,11 +13,13 @@ import { Users, Shield, KeyRound, LayoutGrid, ArrowLeft } from 'lucide-react'
 export default function AdminHomePage() {
   const { user, hasPermission } = useAuth()
   const [dashboard, setDashboard] = useState<any>(null)
+  const [trend, setTrend] = useState<any>(null)
 
   useEffect(() => {
     if (!hasPermission('Admin.Stats.View')) return
     let cancelled = false
     apiGet<any>('/api/admin/dashboard').then((d) => { if (!cancelled) setDashboard(d) }).catch(() => {})
+    apiGet<any>('/api/admin/dashboard/trend?days=7').then((d) => { if (!cancelled) setTrend(d) }).catch(() => {})
     return () => { cancelled = true }
   }, [hasPermission])
 
@@ -106,6 +108,18 @@ export default function AdminHomePage() {
           <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">پردازش ناموفق</div><div className="text-2xl font-bold">{dashboard.failedProcessing}</div></CardContent></Card>
           <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">کل نسخه‌ها</div><div className="text-2xl font-bold">{dashboard.totalRevisions}</div></CardContent></Card>
         </section>
+      )}
+
+      {trend?.points && (
+        <Card>
+          <CardHeader><CardTitle className="text-sm font-medium">روند ۷ روز اخیر</CardTitle></CardHeader>
+          <CardContent className="text-xs">
+            <div className="grid grid-cols-3 gap-2 font-semibold"><div>تاریخ</div><div>کتاب</div><div>نسخه</div></div>
+            {trend.points.map((p:any) => (
+              <div key={p.date} className="grid grid-cols-3 gap-2"><div>{p.date}</div><div>{p.booksCreated}</div><div>{p.revisionsCreated}</div></div>
+            ))}
+          </CardContent>
+        </Card>
       )}
 
       {/* دسترسی سریع */}
