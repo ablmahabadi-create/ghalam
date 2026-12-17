@@ -34,6 +34,36 @@ public sealed record BookSummaryDto(
     string? ErrorMessage,
     DateTime CreatedAtUtc);
 
+/// <summary>خلاصهٔ فصل برای صفحهٔ جزئیات مدیریتی (بدون متن).</summary>
+public sealed record AdminBookChapterSummaryDto(
+    Guid Id,
+    int Index,
+    string Title,
+    int WordCount,
+    ChapterProcessingStatus ProcessingStatus,
+    int RevisionCount,
+    int SuggestionCount,
+    bool IsReviewed);
+
+/// <summary>جزئیات کتاب برای مدیریت (فقط فراداده و شمارنده‌ها).</summary>
+public sealed record AdminBookDetailDto(
+    Guid Id,
+    string Title,
+    string? Author,
+    Guid? PublisherId,
+    Guid OwnerUserId,
+    string? OwnerUsername,
+    BookStatus Status,
+    int TotalChunks,
+    int ProcessedChunks,
+    string? ErrorMessage,
+    DateTime CreatedAtUtc,
+    DateTime? UpdatedAtUtc,
+    bool IsDeleted,
+    string? OriginalFileName,
+    bool HasOriginalFile,
+    IReadOnlyList<AdminBookChapterSummaryDto> Chapters);
+
 /// <summary>وضعیت پردازش کتاب با درصد پیشرفت.</summary>
 public sealed record BookStatusDto(
     Guid Id,

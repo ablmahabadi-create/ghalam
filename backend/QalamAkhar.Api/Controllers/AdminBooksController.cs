@@ -31,4 +31,11 @@ public sealed class AdminBooksController : ControllerBase
         var result = await _admin.GetAdminBooksAsync(search, status, ownerId, trash, cancellationToken);
         return Ok(ApiResponse<IReadOnlyList<AdminBookListItemDto>>.Ok(result));
     }
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<IApiResponse<AdminBookDetailDto>>> Get(Guid id, CancellationToken cancellationToken = default)
+    {
+        var result = await _admin.GetAdminBookAsync(id, cancellationToken);
+        return Ok(ApiResponse<AdminBookDetailDto>.Ok(result));
+    }
 }

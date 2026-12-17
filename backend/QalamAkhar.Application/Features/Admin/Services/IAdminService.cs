@@ -48,6 +48,8 @@ public interface IAdminService
         bool trash = false,
         CancellationToken cancellationToken = default);
 
+    Task<QalamAkhar.Application.Features.Books.DTOs.AdminBookDetailDto> GetAdminBookAsync(Guid bookId, CancellationToken cancellationToken = default);
+
     /// <summary>ایجاد کاربر جدید با نقش‌های اختیاری.</summary>
     Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);
 

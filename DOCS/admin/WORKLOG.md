@@ -196,3 +196,9 @@
 - هدف: فهرست سمت سرور کتاب‌ها (فراداده).
 - تغییرات: GET /api/admin/books + AdminBookListItemDto + service.
 - تست: dotnet build 0/0.
+
+## 2026-12-17 — ADM-061
+
+- هدف: صفحهٔ جزئیات کتاب مدیریتی.
+- تغییرات: backend detail endpoint + frontend /admin/books/[id] + docs.
+- تست: dotnet build 0/0; tsc exit 0; next build OK.

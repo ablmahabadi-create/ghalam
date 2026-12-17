@@ -464,6 +464,60 @@ public sealed class AdminService : IAdminService
     }
 
     /// <inheritdoc />
+    public async Task<AdminBookDetailDto> GetAdminBookAsync(Guid bookId, CancellationToken cancellationToken = default)
+    {
+        var book = await _db.Books
+            .AsNoTracking()
+            .Include(b => b.Chapters)
+                .ThenInclude(c => c.Revisions)
+            .Include(b => b.Chapters)
+                .ThenInclude(c => c.Suggestions)
+            .SingleOrDefaultAsync(b => b.Id == bookId, cancellationToken);
+
+        if (book is null)
+        {
+            throw new NotFoundException("کتاب موردنظر یافت نشد.");
+        }
+
+        var ownerUsername = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == book.OwnerUserId)
+            .Select(u => u.Username)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var chapters = book.Chapters
+            .OrderBy(c => c.Index)
+            .Select(c => new AdminBookChapterSummaryDto(
+                c.Id,
+                c.Index,
+                c.Title,
+                c.WordCount,
+                c.ProcessingStatus,
+                c.Revisions.Count,
+                c.Suggestions.Count,
+                c.IsReviewed))
+            .ToList();
+
+        return new AdminBookDetailDto(
+            book.Id,
+            book.Title,
+            book.Author,
+            book.PublisherId,
+            book.OwnerUserId,
+            ownerUsername,
+            book.Status,
+            book.TotalChunks,
+            book.ProcessedChunks,
+            book.ErrorMessage,
+            book.CreatedAt,
+            book.UpdatedAt,
+            book.IsDeleted,
+            book.OriginalFileName,
+            !string.IsNullOrWhiteSpace(book.OriginalFileKey),
+            chapters);
+    }
+
+    /// <inheritdoc />
     public Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default) =>
         AuditGuardedAsync(
             AuditOperations.UserCreate,

@@ -208,3 +208,10 @@ erDiagram
 | ADM-012 — `scripts/admin-test-db.sh qalam_admin_a04` (اجرای تازه) | `setup` + migration واقعی (۱۸ ردیف) + seed اولیه (`Users=1 Roles=2 Permissions=9 MenuItems=7 RolePermissions=13 RoleMenuItems=9`)؛ سپس تغییر hash رمز مدیر و افزودن مجوز سفارشی `Custom.Drill` و اعطای آن به Member/Admin (`Permissions=10 RolePermissions=15`)؛ اجرای دوم `seed` → همهٔ شمارش‌ها و `custom-hash-marker|1|2` بدون تغییر؛ `OK` (exit 0)؛ جزئیات `evidence/ADM-012.md` |
 | ADM-013 — `scripts/admin-upgrade-drill.sh qalam_admin_a01_old` | ساخت بانک در وضعیت ۱۷ migration، درج کاربر/کتاب/چانک/فصل دست‌خورده/نسخه/پیشنهاد/سند مستقل با ۲ نسخه و پیشنهاد/فایل DOCX؛ ارتقا به ۱۸ migration؛ همهٔ ۱۷ بررسی (شمارش، پیوندها، متن، backfill نگاشت، برابری payload آرشیو، حذف جدول‌های قدیم، hash فایل) موفق؛ `UPGRADE DRILL OK` (exit 0) |
 | ADM-015 — `scripts/admin-backup-restore-drill.sh` | `pg_dump -Fc` از `qalam_admin_a01_backup_src` (۱۸ migration + seed + کتاب نمونه و DOCX)؛ `pg_restore` در `qalam_admin_a01_restore`؛ برابری شمارش‌ها و محتوای فصل/نسخه؛ بازیابی فایل از نسخهٔ پشتیبان و بازشدن DOCX (zip + `word/document.xml`) و نسخهٔ فصل؛ backup ۰ ثانیه، restore ۱ ثانیه؛ محدودیت: بدون API زنده/خروجی Word |
+
+## ADM-061 — شمارنده‌های کتاب
+
+- `TotalChunks`: تعداد کل فصل‌های/بخش‌های شناسایی‌شده در پردازش اولیه.
+- `ProcessedChunks`: تعداد فصل‌های پردازش‌شده تا کنون.
+- این دو شمارنده ممکن است موقتاً متفاوت باشند (پردازش ناقص یا شکست)؛ اختلاف به معنای دادهٔ گم‌شده نیست.
+- صفحهٔ `/admin/books/[id]` فقط شمارنده‌ها و وضعیت‌ها را نشان می‌دهد، نه متن فصل.

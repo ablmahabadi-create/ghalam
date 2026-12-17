@@ -219,3 +219,9 @@
 | `PrintController` با `[Authorize]` عمومی و بدون اعتبارسنجی اندازه | `PrintController.cs` | ADM-070 (بررسی امنیتی) |
 | محافظت نشدن از آخرین مدیر/خودارتقایی | `AdminService` | ADM-031 |
 | صفحه‌های signup/forgot-password بدون endpoint | `app/(auth)` | A03 (بررسی شود) |
+
+## ADM-061 — پیمانه‌های کتاب
+
+- `TotalChunks` تعداد کل فصل‌های شناسایی‌شده و `ProcessedChunks` تعداد پردازش‌شده است.
+- اختلاف این دو در حین پردازش یا شکست طبیعی است.
+- endpoint جزئیات: `GET /api/admin/books/{id}` (مجوز `Books.Metadata.View`).
