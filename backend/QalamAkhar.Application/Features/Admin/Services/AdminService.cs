@@ -649,6 +649,75 @@ public sealed class AdminService : IAdminService
     }
 
     /// <inheritdoc />
+    public async Task<PrintDefaultDto?> GetPrintDefaultAsync(CancellationToken cancellationToken = default)
+    {
+        var latest = await _db.PrintDefaultSettings
+            .AsNoTracking()
+            .OrderByDescending(p => p.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+        return latest is null ? null : MapPrintDefault(latest);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<PrintDefaultDto>> GetPrintDefaultHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        var items = await _db.PrintDefaultSettings
+            .AsNoTracking()
+            .OrderByDescending(p => p.CreatedAt)
+            .ToListAsync(cancellationToken);
+        return items.Select(MapPrintDefault).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<PrintDefaultDto> SavePrintDefaultAsync(SavePrintDefaultRequest request, CancellationToken cancellationToken = default)
+    {
+        var latest = await _db.PrintDefaultSettings
+            .OrderByDescending(p => p.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (request.ExpectedRevision is Guid expected && latest is not null && latest.Revision != expected)
+        {
+            throw new ConflictException("تنظیمات پیش‌فرض تغییر کرده است؛ دوباره دریافت کنید.");
+        }
+
+        var entity = new PrintDefaultSetting
+        {
+            SettingsJson = request.SettingsJson ?? "{}",
+            Revision = Guid.NewGuid(),
+            Version = (latest?.Version ?? 0) + 1,
+            CreatedById = _currentUser?.UserId
+        };
+        _db.PrintDefaultSettings.Add(entity);
+        await _db.SaveChangesAsync(cancellationToken);
+        return MapPrintDefault(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task ResetPrintDefaultAsync(CancellationToken cancellationToken = default)
+    {
+        var latest = await _db.PrintDefaultSettings
+            .OrderByDescending(p => p.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var entity = new PrintDefaultSetting
+        {
+            SettingsJson = "{}",
+            Revision = Guid.NewGuid(),
+            Version = (latest?.Version ?? 0) + 1,
+            CreatedById = _currentUser?.UserId
+        };
+        _db.PrintDefaultSettings.Add(entity);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static PrintDefaultDto MapPrintDefault(PrintDefaultSetting entity) => new(
+        entity.Id,
+        entity.SettingsJson,
+        entity.Revision,
+        entity.Version,
+        entity.CreatedAt);
+
+    /// <inheritdoc />
     public Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default) =>
         AuditGuardedAsync(
             AuditOperations.UserCreate,

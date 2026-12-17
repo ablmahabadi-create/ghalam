@@ -91,6 +91,7 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     public DbSet<AdminPreference> AdminPreferences => Set<AdminPreference>();
+    public DbSet<PrintDefaultSetting> PrintDefaultSettings => Set<PrintDefaultSetting>();
 
     /// <inheritdoc />
     public void ResetChangeTracker() => ChangeTracker.Clear();

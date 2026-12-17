@@ -23,6 +23,7 @@ public interface IApplicationDbContext
     DbSet<Suggestion> Suggestions { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<AdminPreference> AdminPreferences { get; }
+    DbSet<PrintDefaultSetting> PrintDefaultSettings { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

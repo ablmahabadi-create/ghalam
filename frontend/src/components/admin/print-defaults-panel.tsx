@@ -2,13 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { RotateCcw, Printer, Save } from 'lucide-react'
+import { apiGet, apiPost, apiPut } from '@/lib/api/client'
 import { cn } from '@/lib/utils'
 import {
   DEFAULT_PRINT_SETTINGS,
   STANDARD_SIZES,
   fromMm,
-  loadPrintSettings,
-  savePrintSettings,
   toMm,
 } from '@/lib/print/settings'
 import type { PrintSettings } from '@/lib/print/types'
@@ -36,10 +35,27 @@ export function saveAdminPrintDefaults(settings: PrintSettings): void {
 }
 
 export function AdminPrintDefaultsPanel() {
-  const [settings, setSettings] = useState<PrintSettings>(() => {
-    return loadAdminPrintDefaults() ?? DEFAULT_PRINT_SETTINGS
-  })
+  const [settings, setSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS)
+  const [revision, setRevision] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const data = await apiGet<{ settingsJson: string; revision: string } | null>('/api/admin/print-defaults')
+        if (cancelled) return
+        if (data && data.settingsJson) {
+          try { setSettings(JSON.parse(data.settingsJson) as PrintSettings) } catch { setSettings(DEFAULT_PRINT_SETTINGS) }
+          setRevision(data.revision)
+        }
+      } catch {
+        // fallback to defaults
+      }
+    }
+    void load()
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     if (saved) {
@@ -48,15 +64,29 @@ export function AdminPrintDefaultsPanel() {
     }
   }, [saved])
 
-  const handleSave = () => {
-    saveAdminPrintDefaults(settings)
-    setSaved(true)
+  const handleSave = async () => {
+    try {
+      const data = await apiPut<{ settingsJson: string; revision: string }>('/api/admin/print-defaults', {
+        settingsJson: JSON.stringify(settings),
+        expectedRevision: revision,
+      })
+      setRevision(data.revision)
+      setSaved(true)
+    } catch {
+      // ignore
+    }
   }
 
-  const handleReset = () => {
+  const handleReset = async () => {
     setSettings(DEFAULT_PRINT_SETTINGS)
-    saveAdminPrintDefaults(DEFAULT_PRINT_SETTINGS)
-    setSaved(true)
+    try {
+      await apiPost('/api/admin/print-defaults/reset', {})
+      const data = await apiGet<{ settingsJson: string; revision: string } | null>('/api/admin/print-defaults')
+      if (data) setRevision(data.revision)
+      setSaved(true)
+    } catch {
+      // ignore
+    }
   }
 
   const applySize = (presetId: string) => {

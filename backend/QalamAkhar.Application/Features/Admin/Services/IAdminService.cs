@@ -57,6 +57,11 @@ public interface IAdminService
 
     Task<IReadOnlyList<QalamAkhar.Application.Features.Books.DTOs.AdminBookHealthIssueDto>> GetBooksHealthAsync(CancellationToken cancellationToken = default);
 
+    Task<PrintDefaultDto?> GetPrintDefaultAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PrintDefaultDto>> GetPrintDefaultHistoryAsync(CancellationToken cancellationToken = default);
+    Task<PrintDefaultDto> SavePrintDefaultAsync(SavePrintDefaultRequest request, CancellationToken cancellationToken = default);
+    Task ResetPrintDefaultAsync(CancellationToken cancellationToken = default);
+
     /// <summary>ایجاد کاربر جدید با نقش‌های اختیاری.</summary>
     Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);
 

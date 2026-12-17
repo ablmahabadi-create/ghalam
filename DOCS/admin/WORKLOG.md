@@ -226,3 +226,9 @@
 - هدف: گزارش سلامت کتاب.
 - تغییرات: endpoint health + UI.
 - تست: dotnet build 0/0; tsc exit 0; next build OK.
+
+## 2026-12-17 — ADM-070..073
+
+- هدف: پیش‌فرض چاپ نسخه‌دار، اتصال پنل، شیوه‌نامه، سلامت سرویس.
+- تغییرات: entity+migration+service+controller+frontend panel/server health.
+- تست: dotnet build 0/0; tsc exit 0; next build OK.
