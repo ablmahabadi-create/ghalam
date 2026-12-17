@@ -108,3 +108,12 @@
 - تست‌ها: ۴ تست جدید AuthServiceTests، تست sid در JwtTokenServiceTests، ۴ تست یکپارچه SessionRevocationIntegrationTests، ۹ تست CSRF فرانت‌اند؛ کل بک‌اند 143/143 pass؛ tsc exit 0؛ next build موفق.
 - مستندات: ACCESS.md بخش ۷، API.md، DATABASE.md، evidence/ADM-032.md، TASKS.csv (ADM-032 VERIFIED)، PROGRESS.md بازتولید شد.
 - گام بعد: ADM-033 (جدول AuditLog با migration و ثبت اتمیک رویدادها).
+
+
+## 2026-12-17 — ADM-033 پیاده و تست شد
+
+- جدول AuditLogs با migration `20261217040950_AddAuditLogs` و پنج ایندکس طراحی‌شده ساخته شد؛ روی پایگاه ایزوله qalam_admin_a032 اعمال و بررسی شد.
+- AuditLogService + RequestContext؛ ثبت اتمیک Success در همان تراکنش تغییرات مدیریتی (fail-closed)؛ ثبت Denied/Failed برای رد دسترسی/شکست‌ها و میان‌افزار ۴۰۳؛ رویداد ورود و تغییر رمز؛ بدون رمز/توکن/متن حساس.
+- تست‌ها: ۳ AuditLogServiceTests، ۴ تست جدید AdminServiceTests، ۲ تست جدید AuthServiceTests، ۲ AuditLogIntegrationTests و تست fail-closed واقعی PostgreSQL؛ کل بک‌اند 155/155 pass.
+- مستندات: evidence/ADM-033.md، ACCESS.md بخش ۸، TASKS.csv (ADM-033 VERIFIED)، PROGRESS.md بازتولید شد.
+- گام بعد: ADM-034 (endpoint فقط‌خواندنی لاگ، فیلتر/صفحه‌بندی/خروجی محدود و صفحه مدیریت لاگ).

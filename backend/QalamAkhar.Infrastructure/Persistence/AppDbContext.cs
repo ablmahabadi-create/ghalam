@@ -88,6 +88,12 @@ public class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Suggestion> Suggestions => Set<Suggestion>();
 
     /// <inheritdoc />
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+    /// <inheritdoc />
+    public void ResetChangeTracker() => ChangeTracker.Clear();
+
+    /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

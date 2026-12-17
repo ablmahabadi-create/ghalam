@@ -7,6 +7,7 @@ using QalamAkhar.Application.Common.Options;
 using QalamAkhar.Application.Common.Security;
 using QalamAkhar.Application.Features.Auth.DTOs;
 using QalamAkhar.Application.Features.Menus.Services;
+using QalamAkhar.Domain.Constants;
 using QalamAkhar.Domain.Entities;
 using QalamAkhar.Domain.Enums;
 
@@ -25,6 +26,7 @@ public sealed class AuthService : IAuthService
     private readonly IValidator<LoginRequest> _loginValidator;
     private readonly IValidator<RefreshTokenRequest> _refreshValidator;
     private readonly IValidator<LogoutRequest> _logoutValidator;
+    private readonly IAuditLogService? _auditLog;
 
     public AuthService(
         IApplicationDbContext db,
@@ -34,7 +36,8 @@ public sealed class AuthService : IAuthService
         IOptions<AuthOptions> authOptions,
         IValidator<LoginRequest> loginValidator,
         IValidator<RefreshTokenRequest> refreshValidator,
-        IValidator<LogoutRequest> logoutValidator)
+        IValidator<LogoutRequest> logoutValidator,
+        IAuditLogService? auditLog = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -44,6 +47,7 @@ public sealed class AuthService : IAuthService
         _loginValidator = loginValidator;
         _refreshValidator = refreshValidator;
         _logoutValidator = logoutValidator;
+        _auditLog = auditLog;
     }
 
     /// <inheritdoc />
@@ -63,6 +67,14 @@ public sealed class AuthService : IAuthService
 
         if (user is null || !user.IsActive || !_passwordHasher.Verify(user.PasswordHash, request.Password))
         {
+            await TryAuditAsync(new AuditLogRecord(
+                AuditOperations.AuthLogin,
+                "User",
+                null,
+                AuditOutcomes.Denied,
+                user is not null && !user.IsActive ? "حساب غیرفعال است" : "نام کاربری یا رمز نادرست است",
+                ActorUserId: null,
+                ActorUsername: user?.Username ?? identity), cancellationToken);
             throw new UnauthorizedAccessException("نام کاربری یا رمز عبور نادرست است.");
         }
 
@@ -168,7 +180,16 @@ public sealed class AuthService : IAuthService
         var user = await _db.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken)
             ?? throw new UnauthorizedAccessException("کاربر احراز هویت‌شده یافت نشد.");
         if (!_passwordHasher.Verify(user.PasswordHash, request.CurrentPassword))
+        {
+            await TryAuditAsync(new AuditLogRecord(
+                AuditOperations.AuthPasswordChange,
+                "User",
+                userId.ToString(),
+                AuditOutcomes.Denied,
+                "رمز فعلی نادرست است"),
+                cancellationToken);
             throw new UnauthorizedAccessException("رمز فعلی نادرست است.");
+        }
         if (_passwordHasher.Verify(user.PasswordHash, request.NewPassword))
             throw new FluentValidation.ValidationException("رمز جدید باید با رمز فعلی تفاوت داشته باشد.");
 
@@ -187,6 +208,26 @@ public sealed class AuthService : IAuthService
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+        await TryAuditAsync(new AuditLogRecord(
+            AuditOperations.AuthPasswordChange,
+            "User",
+            userId.ToString(),
+            AuditOutcomes.Success,
+            "رمز عبور تغییر کرد"),
+            cancellationToken);
+    }
+
+    private async Task TryAuditAsync(AuditLogRecord record, CancellationToken cancellationToken)
+    {
+        if (_auditLog is null) return;
+        try
+        {
+            await _auditLog.RecordAsync(record, cancellationToken);
+        }
+        catch
+        {
+            // ثبت رویداد لاگ نباید پاسخ اصلی (مثلاً ۴۰۱) را تغییر دهد یا موفقیت کاذب بسازد.
+        }
     }
 
     private async Task<LoginResponse> IssueTokensAsync(User user, DateTime now, CancellationToken cancellationToken)
@@ -211,6 +252,23 @@ public sealed class AuthService : IAuthService
             sessionId);
 
         await _db.SaveChangesAsync(cancellationToken);
+        if (_auditLog is not null)
+        {
+            try
+            {
+                await _auditLog.RecordAsync(new AuditLogRecord(
+                    AuditOperations.AuthLogin,
+                    "User",
+                    user.Id.ToString(),
+                    AuditOutcomes.Success,
+                    ActorUserId: user.Id,
+                    ActorUsername: user.Username), cancellationToken);
+            }
+            catch
+            {
+                // ورود موفق نباید به خاطر خطای ثبت لاگ شکست بخورد؛ رویداد Denied هم ساخته نمی‌شود.
+            }
+        }
         return new LoginResponse(accessToken, refreshToken, expiresAtUtc, MapUser(user));
     }
 

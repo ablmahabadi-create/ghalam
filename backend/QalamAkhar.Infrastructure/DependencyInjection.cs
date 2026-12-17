@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using QalamAkhar.Application.Common.Interfaces;
 using QalamAkhar.Application.Common.Options;
+using QalamAkhar.Application.Features.Audit.Services;
 using QalamAkhar.Application.Features.Books.Processing;
 using QalamAkhar.Infrastructure.BackgroundProcessing;
 using QalamAkhar.Infrastructure.Documents;
@@ -30,6 +31,8 @@ public static class DependencyInjection
         services.AddTransient<IPasswordHasher, PasswordHasher>();
         services.AddTransient<IJwtTokenService, JwtTokenService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
+        services.AddScoped<IRequestContext, RequestContext>();
+        services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddSingleton<IDocxProcessor, DocxDocumentProcessor>();
 
         // خط پردازش کتاب: صف، چانک‌بند، خروجی، ذخیره‌سازی، پروف‌ریدرها و کارگر پس‌زمینه.

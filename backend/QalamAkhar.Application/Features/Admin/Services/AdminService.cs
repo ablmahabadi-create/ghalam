@@ -30,6 +30,7 @@ public sealed class AdminService : IAdminService
     private readonly IValidator<CreateUserRequest> _createUserValidator;
     private readonly IValidator<ReplaceUserRolesRequest> _replaceUserRolesValidator;
     private readonly ICurrentUserService? _currentUser;
+    private readonly IAuditLogService? _auditLog;
 
 
     public AdminService(
@@ -41,7 +42,8 @@ public sealed class AdminService : IAdminService
         IValidator<ReplaceRolePermissionsRequest> replaceRolePermissionsValidator,
         IValidator<CreateUserRequest> createUserValidator,
         IValidator<ReplaceUserRolesRequest> replaceUserRolesValidator,
-        ICurrentUserService? currentUser = null)
+        ICurrentUserService? currentUser = null,
+        IAuditLogService? auditLog = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -52,6 +54,7 @@ public sealed class AdminService : IAdminService
         _createUserValidator = createUserValidator;
         _replaceUserRolesValidator = replaceUserRolesValidator;
         _currentUser = currentUser;
+        _auditLog = auditLog;
     }
 
     /// <inheritdoc />
@@ -82,118 +85,141 @@ public sealed class AdminService : IAdminService
     }
 
     /// <inheritdoc />
-    public async Task<RoleDto> CreateRoleAsync(CreateRoleRequest request, CancellationToken cancellationToken = default)
-    {
-        await _createRoleValidator.ValidateAndThrowAsync(request, cancellationToken);
-
-        var name = request.Name.Trim();
-        if (await _db.Roles.AnyAsync(r => r.Name.ToLower() == name.ToLower(), cancellationToken))
-        {
-            throw new ConflictException("نقشی با این نام از قبل وجود دارد.");
-        }
-
-        var role = new Role
-        {
-            Name = name,
-            Description = request.Description?.Trim(),
-            IsSystemRole = false
-        };
-
-        _db.Roles.Add(role);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        return RoleDtoMapper.ToDto(role);
-    }
-
-    /// <inheritdoc />
-    public async Task<RoleDto> UpdateRoleAsync(Guid roleId, UpdateRoleRequest request, CancellationToken cancellationToken = default)
-    {
-        await _updateRoleValidator.ValidateAndThrowAsync(request, cancellationToken);
-
-        var role = await _db.Roles
-            .Include(r => r.RolePermissions)
-                .ThenInclude(rp => rp.Permission)
-            .Include(r => r.RoleMenuItems)
-            .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
-
-        if (role is null)
-        {
-            throw new NotFoundException("نقش موردنظر یافت نشد.");
-        }
-
-        if (request.Name is not null)
-        {
-            var newName = request.Name.Trim();
-            if (role.IsSystemRole && !string.Equals(newName, role.Name, StringComparison.Ordinal))
+    public Task<RoleDto> CreateRoleAsync(CreateRoleRequest request, CancellationToken cancellationToken = default) =>
+        AuditGuardedAsync(
+            AuditOperations.RoleCreate,
+            "Role",
+            async () =>
             {
-                throw new ValidationException("نام نقش سیستمی قابل تغییر نیست.");
-            }
+                await _createRoleValidator.ValidateAndThrowAsync(request, cancellationToken);
 
-            if (!string.Equals(newName, role.Name, StringComparison.OrdinalIgnoreCase))
-            {
-                if (await _db.Roles.AnyAsync(r => r.Name.ToLower() == newName.ToLower() && r.Id != roleId, cancellationToken))
+                var name = request.Name.Trim();
+                if (await _db.Roles.AnyAsync(r => r.Name.ToLower() == name.ToLower(), cancellationToken))
                 {
                     throw new ConflictException("نقشی با این نام از قبل وجود دارد.");
                 }
 
-                role.Name = newName;
-            }
-        }
+                var role = new Role
+                {
+                    Name = name,
+                    Description = request.Description?.Trim(),
+                    IsSystemRole = false
+                };
 
-        if (request.Description is not null)
-        {
-            role.Description = request.Description.Trim();
-        }
+                _db.Roles.Add(role);
+                await _db.SaveChangesAsync(cancellationToken);
 
-        await _db.SaveChangesAsync(cancellationToken);
+                return RoleDtoMapper.ToDto(role);
+            },
+            role => role.Id.ToString(),
+            role => new Dictionary<string, string?> { ["name"] = role.Name },
+            cancellationToken);
 
-        return RoleDtoMapper.ToDto(role);
-    }
+    /// <inheritdoc />
+    public Task<RoleDto> UpdateRoleAsync(Guid roleId, UpdateRoleRequest request, CancellationToken cancellationToken = default) =>
+        AuditGuardedAsync(
+            AuditOperations.RoleUpdate,
+            "Role",
+            async () =>
+            {
+                await _updateRoleValidator.ValidateAndThrowAsync(request, cancellationToken);
+
+                var role = await _db.Roles
+                    .Include(r => r.RolePermissions)
+                        .ThenInclude(rp => rp.Permission)
+                    .Include(r => r.RoleMenuItems)
+                    .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
+
+                if (role is null)
+                {
+                    throw new NotFoundException("نقش موردنظر یافت نشد.");
+                }
+
+                if (request.Name is not null)
+                {
+                    var newName = request.Name.Trim();
+                    if (role.IsSystemRole && !string.Equals(newName, role.Name, StringComparison.Ordinal))
+                    {
+                        throw new ValidationException("نام نقش سیستمی قابل تغییر نیست.");
+                    }
+
+                    if (!string.Equals(newName, role.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (await _db.Roles.AnyAsync(r => r.Name.ToLower() == newName.ToLower() && r.Id != roleId, cancellationToken))
+                        {
+                            throw new ConflictException("نقشی با این نام از قبل وجود دارد.");
+                        }
+
+                        role.Name = newName;
+                    }
+                }
+
+                if (request.Description is not null)
+                {
+                    role.Description = request.Description.Trim();
+                }
+
+                await _db.SaveChangesAsync(cancellationToken);
+
+                return RoleDtoMapper.ToDto(role);
+            },
+            role => role.Id.ToString(),
+            role => new Dictionary<string, string?> { ["name"] = role.Name },
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task DeleteRoleAsync(Guid roleId, CancellationToken cancellationToken = default)
     {
-        await RunAdminGuardedAsync(async () =>
-        {
-            var role = await _db.Roles
-                .Include(r => r.UserRoles)
-                .Include(r => r.RolePermissions)
-                .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
-
-            if (role is null)
+        await AuditGuardedAsync(
+            AuditOperations.RoleDelete,
+            "Role",
+            async () =>
             {
-                throw new NotFoundException("نقش موردنظر یافت نشد.");
-            }
+                var role = await _db.Roles
+                    .Include(r => r.UserRoles)
+                    .Include(r => r.RolePermissions)
+                    .SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
 
-            if (role.IsSystemRole)
-            {
-                throw new ValidationException("نقش سیستمی قابل حذف نیست.");
-            }
+                if (role is null)
+                {
+                    throw new NotFoundException("نقش موردنظر یافت نشد.");
+                }
 
-            if (role.UserRoles.Count > 0)
-            {
-                throw new ValidationException("نقشی که به کاربران اختصاص دارد قابل حذف نیست؛ ابتدا نقش کاربران را تغییر دهید.");
-            }
+                if (role.IsSystemRole)
+                {
+                    throw new ValidationException("نقش سیستمی قابل حذف نیست.");
+                }
 
-            await EnsureEffectiveAdminRemainsAsync(
-                deactivatedUserId: null,
-                userOverride: null,
-                roleOverride: null,
-                deletedRoleId: role.Id,
-                cancellationToken);
+                if (role.UserRoles.Count > 0)
+                {
+                    throw new ValidationException("نقشی که به کاربران اختصاص دارد قابل حذف نیست؛ ابتدا نقش کاربران را تغییر دهید.");
+                }
 
-            _db.Roles.Remove(role);
-            await _db.SaveChangesAsync(cancellationToken);
-        }, cancellationToken);
+                await EnsureEffectiveAdminRemainsAsync(
+                    deactivatedUserId: null,
+                    userOverride: null,
+                    roleOverride: null,
+                    deletedRoleId: role.Id,
+                    cancellationToken);
+
+                _db.Roles.Remove(role);
+                await _db.SaveChangesAsync(cancellationToken);
+                return true;
+            },
+            _ => roleId.ToString(),
+            null,
+            cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<RoleDto> ReplaceRolePermissionsAsync(Guid roleId, ReplaceRolePermissionsRequest request, CancellationToken cancellationToken = default)
-    {
-        await _replaceRolePermissionsValidator.ValidateAndThrowAsync(request, cancellationToken);
-
-        return await RunAdminGuardedAsync(async () =>
+    public Task<RoleDto> ReplaceRolePermissionsAsync(Guid roleId, ReplaceRolePermissionsRequest request, CancellationToken cancellationToken = default) =>
+        AuditGuardedAsync(
+            AuditOperations.RolePermissionsReplace,
+            "Role",
+            async () =>
         {
+            await _replaceRolePermissionsValidator.ValidateAndThrowAsync(request, cancellationToken);
+
             var role = await _db.Roles
                 .Include(r => r.RolePermissions)
                     .ThenInclude(rp => rp.Permission)
@@ -260,8 +286,10 @@ public sealed class AdminService : IAdminService
             return reloaded is null
                 ? throw new NotFoundException("نقش موردنظر یافت نشد.")
                 : RoleDtoMapper.ToDto(reloaded);
-        }, cancellationToken);
-    }
+            },
+            role => role.Id.ToString(),
+            role => new Dictionary<string, string?> { ["permissionCount"] = role.Permissions.Count.ToString() },
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken cancellationToken = default)
@@ -276,80 +304,94 @@ public sealed class AdminService : IAdminService
     }
 
     /// <inheritdoc />
-    public async Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
-    {
-        await _createUserValidator.ValidateAndThrowAsync(request, cancellationToken);
+    public Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default) =>
+        AuditGuardedAsync(
+            AuditOperations.UserCreate,
+            "User",
+            async () =>
+            {
+                await _createUserValidator.ValidateAndThrowAsync(request, cancellationToken);
 
-        var username = request.Username.Trim();
-        var email = request.Email.Trim().ToLowerInvariant();
+                var username = request.Username.Trim();
+                var email = request.Email.Trim().ToLowerInvariant();
 
-        if (await _db.Users.AnyAsync(u => u.Username.ToLower() == username.ToLower(), cancellationToken))
-        {
-            throw new ConflictException("کاربری با این نام کاربری از قبل وجود دارد.");
-        }
+                if (await _db.Users.AnyAsync(u => u.Username.ToLower() == username.ToLower(), cancellationToken))
+                {
+                    throw new ConflictException("کاربری با این نام کاربری از قبل وجود دارد.");
+                }
 
-        if (await _db.Users.AnyAsync(u => u.Email.ToLower() == email, cancellationToken))
-        {
-            throw new ConflictException("کاربری با این ایمیل از قبل وجود دارد.");
-        }
+                if (await _db.Users.AnyAsync(u => u.Email.ToLower() == email, cancellationToken))
+                {
+                    throw new ConflictException("کاربری با این ایمیل از قبل وجود دارد.");
+                }
 
-        var assignedRoles = await ResolveRolesAsync(request.RoleIds, cancellationToken);
-        await EnsureActorCanGrantAsync(
-            assignedRoles.SelectMany(r => r.RolePermissions.Select(rp => rp.Permission.Key)),
+                var assignedRoles = await ResolveRolesAsync(request.RoleIds, cancellationToken);
+                await EnsureActorCanGrantAsync(
+                    assignedRoles.SelectMany(r => r.RolePermissions.Select(rp => rp.Permission.Key)),
+                    cancellationToken);
+
+                // کاربر بدون نقشِ مشخص، به‌طور پیش‌فرض عضو پنل سایت می‌شود (نقش سیستمی Member).
+                if (assignedRoles.Count == 0)
+                {
+                    var memberRole = await _db.Roles
+                        .Include(r => r.RolePermissions)
+                            .ThenInclude(rp => rp.Permission)
+                        .Include(r => r.RoleMenuItems)
+                            .ThenInclude(rm => rm.MenuItem)
+                        .FirstOrDefaultAsync(r => r.Name == MemberRoleName, cancellationToken);
+
+                    if (memberRole is not null)
+                    {
+                        assignedRoles.Add(memberRole);
+                    }
+                }
+
+                var user = new User
+                {
+                    Username = username,
+                    Email = email,
+                    PasswordHash = _passwordHasher.Hash(request.Password),
+                    FullName = request.FullName.Trim(),
+                    IsActive = true
+                };
+
+                var now = _dateTime.UtcNow;
+                foreach (var role in assignedRoles)
+                {
+                    user.UserRoles.Add(new UserRole
+                    {
+                        UserId = user.Id,
+                        RoleId = role.Id,
+                        AssignedAt = now
+                    });
+                }
+
+                _db.Users.Add(user);
+                await _db.SaveChangesAsync(cancellationToken);
+
+                return MapUserFromRoles(user, assignedRoles);
+            },
+            user => user.Id.ToString(),
+            user => new Dictionary<string, string?>
+            {
+                ["username"] = user.Username,
+                ["roles"] = string.Join(',', user.Roles)
+            },
             cancellationToken);
-
-        // کاربر بدون نقشِ مشخص، به‌طور پیش‌فرض عضو پنل سایت می‌شود (نقش سیستمی Member).
-        if (assignedRoles.Count == 0)
-        {
-            var memberRole = await _db.Roles
-                .Include(r => r.RolePermissions)
-                    .ThenInclude(rp => rp.Permission)
-                .Include(r => r.RoleMenuItems)
-                    .ThenInclude(rm => rm.MenuItem)
-                .FirstOrDefaultAsync(r => r.Name == MemberRoleName, cancellationToken);
-
-            if (memberRole is not null)
-            {
-                assignedRoles.Add(memberRole);
-            }
-        }
-
-        var user = new User
-        {
-            Username = username,
-            Email = email,
-            PasswordHash = _passwordHasher.Hash(request.Password),
-            FullName = request.FullName.Trim(),
-            IsActive = true
-        };
-
-        var now = _dateTime.UtcNow;
-        foreach (var role in assignedRoles)
-        {
-            user.UserRoles.Add(new UserRole
-            {
-                UserId = user.Id,
-                RoleId = role.Id,
-                AssignedAt = now
-            });
-        }
-
-        _db.Users.Add(user);
-        await _db.SaveChangesAsync(cancellationToken);
-
-        return MapUserFromRoles(user, assignedRoles);
-    }
 
     /// <inheritdoc />
     public async Task<UserDto> UpdateUserStatusAsync(Guid userId, UpdateUserStatusRequest request, CancellationToken cancellationToken = default)
     {
-        if (!request.IsActive && _currentUser?.UserId == userId)
+        return await AuditGuardedAsync(
+            AuditOperations.UserStatusChange,
+            "User",
+            async () =>
         {
-            throw new ForbiddenAccessException();
-        }
+            if (!request.IsActive && _currentUser?.UserId == userId)
+            {
+                throw new ForbiddenAccessException();
+            }
 
-        return await RunAdminGuardedAsync(async () =>
-        {
             var user = await _db.Users
                 .IncludeIdentityGraph()
                 .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
@@ -386,21 +428,27 @@ public sealed class AdminService : IAdminService
             await _db.SaveChangesAsync(cancellationToken);
 
             return MapUser(user);
-        }, cancellationToken);
+            },
+            user => user.Id.ToString(),
+            user => new Dictionary<string, string?> { ["isActive"] = user.IsActive.ToString() },
+            cancellationToken);
     }
 
     /// <inheritdoc />
     public async Task<UserDto> ReplaceUserRolesAsync(Guid userId, ReplaceUserRolesRequest request, CancellationToken cancellationToken = default)
     {
-        await _replaceUserRolesValidator.ValidateAndThrowAsync(request, cancellationToken);
-
-        if (_currentUser?.UserId == userId)
+        return await AuditGuardedAsync(
+            AuditOperations.UserRoleAssign,
+            "User",
+            async () =>
         {
-            throw new ForbiddenAccessException();
-        }
+            await _replaceUserRolesValidator.ValidateAndThrowAsync(request, cancellationToken);
 
-        return await RunAdminGuardedAsync(async () =>
-        {
+            if (_currentUser?.UserId == userId)
+            {
+                throw new ForbiddenAccessException();
+            }
+
             var user = await _db.Users
                 .IncludeIdentityGraph()
                 .SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
@@ -438,7 +486,10 @@ public sealed class AdminService : IAdminService
             await _db.SaveChangesAsync(cancellationToken);
 
             return MapUserFromRoles(user, assignedRoles);
-        }, cancellationToken);
+            },
+            user => user.Id.ToString(),
+            user => new Dictionary<string, string?> { ["roles"] = string.Join(',', user.Roles) },
+            cancellationToken);
     }
 
     private async Task<List<Role>> ResolveRolesAsync(IReadOnlyList<Guid>? roleIds, CancellationToken cancellationToken)
@@ -468,8 +519,59 @@ public sealed class AdminService : IAdminService
     private Task<T> RunAdminGuardedAsync<T>(Func<Task<T>> action, CancellationToken cancellationToken) =>
         _db.ExecuteSerializedAdminMutationAsync(action, cancellationToken);
 
-    private Task RunAdminGuardedAsync(Func<Task> action, CancellationToken cancellationToken) =>
-        _db.ExecuteSerializedAdminMutationAsync(action, cancellationToken);
+    /// <summary>
+    /// اجرای تغییر حساس با قفل/تراکنش و ثبت اتمیک رویداد موفق در همان تراکنش.
+    /// رد دسترسی یا شکست اعتبارسنجی/تعارض/یافت‌نشدن، پس از پاک‌کردن تغییرات ذخیره‌نشده،
+    /// در رویداد جداگانه‌ای با نتیجهٔ Denied/Failed ثبت می‌شود و هیچ موفقیت کاذبی نمی‌سازد.
+    /// </summary>
+    private async Task<T> AuditGuardedAsync<T>(
+        string operation,
+        string targetType,
+        Func<Task<T>> action,
+        Func<T, string?> targetIdSelector,
+        Func<T, IReadOnlyDictionary<string, string?>?>? metadataSelector,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RunAdminGuardedAsync(async () =>
+            {
+                var result = await action();
+                if (_auditLog is not null)
+                {
+                    await _auditLog.RecordAsync(
+                        new AuditLogRecord(
+                            operation,
+                            targetType,
+                            targetIdSelector(result),
+                            AuditOutcomes.Success,
+                            Metadata: metadataSelector?.Invoke(result)),
+                        cancellationToken);
+                }
+
+                return result;
+            }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is ForbiddenAccessException or ValidationException or ConflictException or NotFoundException)
+        {
+            if (_auditLog is not null)
+            {
+                _db.ResetChangeTracker();
+                var outcome = exception is ForbiddenAccessException ? AuditOutcomes.Denied : AuditOutcomes.Failed;
+                var reason = exception switch
+                {
+                    ForbiddenAccessException => "عدم مجوز کافی",
+                    ValidationException validation => validation.Errors.FirstOrDefault()?.ErrorMessage,
+                    _ => exception.Message
+                };
+                await _auditLog.RecordAsync(
+                    new AuditLogRecord(operation, targetType, null, outcome, reason),
+                    cancellationToken);
+            }
+
+            throw;
+        }
+    }
 
     /// <summary>عامل نمی‌تواند مجوزی را اعطا کند که خودش در لحظه ندارد (جلوگیری از ارتقای سطح دسترسی).</summary>
     private async Task EnsureActorCanGrantAsync(IEnumerable<string> requestedKeys, CancellationToken cancellationToken)

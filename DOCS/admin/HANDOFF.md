@@ -27,7 +27,7 @@
 - A00: تکمیل شد — ADM-000..003 => VERIFIED؛ ADM-004 نیز در A01 رفع و VERIFIED شد.
 - A01: تکمیل شد — ADM-010..015 => VERIFIED (۶/۶).
 - A02: تکمیل شد — ADM-020..023 => VERIFIED (۴/۴).
-- A03 در جریان است: ADM-030، ADM-031 و ADM-032 VERIFIED؛ ADM-033 (AuditLog) و ADM-034 (رابط لاگ) باقی مانده‌اند.
+- A03 در جریان است: ADM-030..ADM-033 VERIFIED؛ فقط ADM-034 (رابط لاگ) از A03 باقی مانده است.
 
 ## آخرین کار سالم
 
@@ -61,7 +61,7 @@
 ## قدم بعدی
 
 1. `node scripts/admin-progress.mjs --check` (باید OK باشد).
-2. ADM-033: پیاده‌سازی جدول `AuditLogs` طبق `DATABASE.md` بخش ۷.۱ با migration، سرویس ثبت اتمیک و رویداد شکست/۴۰۱/۴۰۳ بدون داده حساس. سپس ADM-034 (endpoint/صفحه فقط‌خواندنی لاگ).
+2. ADM-034: endpoint فقط‌خواندنی `GET /api/admin/audit` با فیلتر، صفحه‌بندی سمت سرور و خروجی محدود (ثبت رویداد Audit.Export) و صفحه `/admin/audit`؛ سپس A04 (ADM-040..044).
 3. در ADM-033/070 هنگام افزودن migration جدید، رابطهٔ EF برای `Book.OwnerUserId` و ستون‌های جدول‌های طراحی‌شده در `DATABASE.md` (ADM-011) را هم‌راستا کنید.
 
 ## موانع

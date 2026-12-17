@@ -179,6 +179,7 @@ app.UseRouting();
 app.UseCors("Frontend");
 app.UseMiddleware<LoginAttemptLimitMiddleware>();
 app.UseAuthentication();
+app.UseMiddleware<AuditDeniedAccessMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();

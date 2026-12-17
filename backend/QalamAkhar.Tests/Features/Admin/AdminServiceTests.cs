@@ -4,6 +4,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using QalamAkhar.Application.Common.Exceptions;
 using QalamAkhar.Application.Common.Interfaces;
 using QalamAkhar.Application.Features.Admin.Services;
+using QalamAkhar.Application.Features.Audit.Services;
 using QalamAkhar.Application.Features.Admin.Validators;
 using QalamAkhar.Domain.Constants;
 using QalamAkhar.Infrastructure;
@@ -25,8 +26,17 @@ public sealed class AdminServiceTests
         public Guid? UserId { get; } = userId;
     }
 
-    private static AdminService CreateService(AppDbContext db, Guid? actorId = null)
+    private sealed class TestRequestContext : IRequestContext
     {
+        public string? CorrelationId => "test-correlation";
+    }
+
+    private static AdminService CreateService(AppDbContext db, Guid? actorId = null, bool withAudit = false)
+    {
+        var currentUser = actorId is null ? null : new TestCurrentUser(actorId);
+        var audit = withAudit
+            ? new AuditLogService(db, currentUser ?? new TestCurrentUser(null), new DateTimeService(), new TestRequestContext())
+            : null;
         return new AdminService(
             db,
             new PasswordHasher(),
@@ -36,7 +46,8 @@ public sealed class AdminServiceTests
             new ReplaceRolePermissionsRequestValidator(),
             new CreateUserRequestValidator(),
             new ReplaceUserRolesRequestValidator(),
-            actorId is null ? null : new TestCurrentUser(actorId));
+            currentUser,
+            audit);
     }
 
     private static AppDbContext CreateSeededDb()
@@ -554,5 +565,94 @@ public sealed class AdminServiceTests
         var updated = await service.UpdateUserStatusAsync(first.Id, new(false));
 
         Assert.IsFalse(updated.IsActive);
+    }
+
+    [TestMethod]
+    public async Task UpdateUserStatus_Success_ShouldWriteSuccessAuditEvent()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var actor = TestDb.AddUser(db, "actor", Password, isActive: true, adminRole);
+        var target = TestDb.AddUser(db, "target", Password, isActive: true, adminRole);
+        db.SaveChanges();
+        var service = CreateService(db, actor.Id, withAudit: true);
+
+        await service.UpdateUserStatusAsync(target.Id, new(false));
+
+        var log = await db.AuditLogs.AsNoTracking().SingleAsync();
+        Assert.AreEqual(AuditOperations.UserStatusChange, log.Operation);
+        Assert.AreEqual(AuditOutcomes.Success, log.Outcome);
+        Assert.AreEqual("actor", log.ActorUsername);
+        Assert.AreEqual(target.Id.ToString(), log.TargetId);
+        Assert.AreEqual("test-correlation", log.CorrelationId);
+        StringAssert.Contains(log.MetadataJson, "\"isActive\":\"False\"");
+    }
+
+    [TestMethod]
+    public async Task UpdateUserStatus_SelfDisable_ShouldRecordDeniedAndNoSuccess()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var actor = TestDb.AddUser(db, "actor", Password, isActive: true, adminRole);
+        db.SaveChanges();
+        var service = CreateService(db, actor.Id, withAudit: true);
+
+        await Assert.ThrowsExceptionAsync<ForbiddenAccessException>(
+            () => service.UpdateUserStatusAsync(actor.Id, new(false)));
+
+        var logs = await db.AuditLogs.AsNoTracking().ToListAsync();
+        Assert.AreEqual(1, logs.Count);
+        Assert.AreEqual(AuditOutcomes.Denied, logs[0].Outcome);
+        Assert.IsTrue((await db.Users.AsNoTracking().SingleAsync(u => u.Id == actor.Id)).IsActive);
+    }
+
+    [TestMethod]
+    public async Task UpdateUserStatus_LastAdminFailure_ShouldRecordFailedAndKeepAdminActive()
+    {
+        var db = TestDb.Create();
+        var adminAccess = TestDb.AddPermission(db, Permissions.AdminAccess);
+        var usersManage = TestDb.AddPermission(db, Permissions.UsersManage);
+        var adminRole = TestDb.AddRole(db, "Admin", isSystemRole: true, adminAccess, usersManage);
+        var managerRole = TestDb.AddRole(db, "Manager", isSystemRole: false, usersManage);
+        var admin = TestDb.AddUser(db, "admin", Password, isActive: true, adminRole);
+        var manager = TestDb.AddUser(db, "manager", Password, isActive: true, managerRole);
+        db.SaveChanges();
+        var service = CreateService(db, manager.Id, withAudit: true);
+
+        await Assert.ThrowsExceptionAsync<ValidationException>(
+            () => service.UpdateUserStatusAsync(admin.Id, new(false)));
+
+        var logs = await db.AuditLogs.AsNoTracking().ToListAsync();
+        Assert.AreEqual(1, logs.Count);
+        Assert.AreEqual(AuditOutcomes.Failed, logs[0].Outcome);
+        Assert.IsFalse(logs.Any(l => l.Outcome == AuditOutcomes.Success));
+        Assert.IsTrue((await db.Users.AsNoTracking().SingleAsync(u => u.Id == admin.Id)).IsActive);
+    }
+
+    [TestMethod]
+    public async Task CreateUser_AuditLog_ShouldNotContainPasswordOrHash()
+    {
+        var db = CreateSeededDb();
+        var service = CreateService(db, withAudit: true);
+        const string secret = "VerySecret!Pass123";
+
+        var created = await service.CreateUserAsync(new(
+            "audited",
+            "audited@test.local",
+            secret,
+            "کاربر حسابرسی",
+            null));
+
+        var log = await db.AuditLogs.AsNoTracking().SingleAsync();
+        var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == created.Id);
+        var serialized = $"{log.Operation}|{log.ActorUsername}|{log.Reason}|{log.MetadataJson}|{log.TargetId}";
+        Assert.IsFalse(serialized.Contains(secret, StringComparison.Ordinal));
+        Assert.IsFalse(serialized.Contains(user.PasswordHash, StringComparison.Ordinal));
+        Assert.IsFalse(serialized.Contains("password", StringComparison.OrdinalIgnoreCase));
+        Assert.AreEqual(AuditOutcomes.Success, log.Outcome);
     }
 }

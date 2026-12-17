@@ -21,8 +21,12 @@ public interface IApplicationDbContext
     DbSet<Chapter> Chapters { get; }
     DbSet<ChapterRevision> ChapterRevisions { get; }
     DbSet<Suggestion> Suggestions { get; }
+    DbSet<AuditLog> AuditLogs { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>رد کردن تغییرات ردیابی‌شدهٔ ذخیره‌نشده پس از شکست یک عملیات (برای ثبت امن رویداد شکست).</summary>
+    void ResetChangeTracker();
 
     /// <summary>
     /// اجرای یک تغییر مدیریتی حساس در تراکنش با قفل advisory ثابت (روی پایگاه رابطه‌ای)

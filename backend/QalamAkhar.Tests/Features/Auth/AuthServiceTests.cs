@@ -3,7 +3,9 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using QalamAkhar.Application.Common.Interfaces;
 using QalamAkhar.Application.Common.Options;
+using QalamAkhar.Application.Features.Audit.Services;
 using QalamAkhar.Application.Features.Auth.Services;
 using QalamAkhar.Application.Features.Auth.Validators;
 using QalamAkhar.Domain.Constants;
@@ -22,7 +24,12 @@ public sealed class AuthServiceTests
 {
     private const string Password = "Passw0rd!";
 
-    private static AuthService CreateService(AppDbContext db)
+    private sealed class TestCurrentUser(Guid? userId) : ICurrentUserService
+    {
+        public Guid? UserId { get; } = userId;
+    }
+
+    private static AuthService CreateService(AppDbContext db, bool withAudit = false)
     {
         var dateTime = new DateTimeService();
         var jwt = new JwtTokenService(
@@ -42,7 +49,8 @@ public sealed class AuthServiceTests
             Options.Create(new AuthOptions()),
             new LoginRequestValidator(),
             new RefreshTokenRequestValidator(),
-            new LogoutRequestValidator());
+            new LogoutRequestValidator(),
+            withAudit ? new AuditLogService(db, new TestCurrentUser(null), dateTime) : null);
     }
 
     private static AppDbContext CreateSeededDb()
@@ -329,6 +337,38 @@ public sealed class AuthServiceTests
             () => service.RefreshAsync(new(firstLogin.RefreshToken)));
         var refreshed = await service.RefreshAsync(new(secondLogin.RefreshToken));
         Assert.IsFalse(string.IsNullOrWhiteSpace(refreshed.AccessToken));
+    }
+
+    [TestMethod]
+    public async Task Login_WithWrongPassword_ShouldRecordDeniedAuditWithoutSuccess()
+    {
+        var db = CreateSeededDb();
+        var service = CreateService(db, withAudit: true);
+
+        await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(
+            () => service.LoginAsync(new("mahdi", "WrongPass1!")));
+
+        var logs = await db.AuditLogs.AsNoTracking().ToListAsync();
+        Assert.AreEqual(1, logs.Count);
+        Assert.AreEqual(Domain.Constants.AuditOutcomes.Denied, logs[0].Outcome);
+        Assert.IsFalse(logs.Any(l => l.Outcome == Domain.Constants.AuditOutcomes.Success));
+    }
+
+    [TestMethod]
+    public async Task ChangePassword_Success_ShouldRecordAuditWithoutSecrets()
+    {
+        var db = CreateSeededDb();
+        var user = await db.Users.SingleAsync(item => item.Username == "mahdi");
+        var service = CreateService(db, withAudit: true);
+        const string newPassword = "NewStrongPassword!42";
+
+        await service.ChangePasswordAsync(user.Id, new(Password, newPassword));
+
+        var logs = await db.AuditLogs.AsNoTracking().ToListAsync();
+        var success = logs.Single(l => l.Outcome == Domain.Constants.AuditOutcomes.Success);
+        Assert.AreEqual(Domain.Constants.AuditOperations.AuthPasswordChange, success.Operation);
+        Assert.IsFalse(success.ToString()!.Contains(newPassword, StringComparison.Ordinal));
+        Assert.IsFalse(logs.Any(l => (l.Reason ?? string.Empty).Contains(newPassword, StringComparison.Ordinal)));
     }
 
     [TestMethod]
