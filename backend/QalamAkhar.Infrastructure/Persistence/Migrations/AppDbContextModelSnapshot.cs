@@ -22,6 +22,25 @@ namespace QalamAkhar.Infrastructure.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("QalamAkhar.Domain.Entities.AdminPreference", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PreferencesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("AdminPreferences", (string)null);
+                });
+
             modelBuilder.Entity("QalamAkhar.Domain.Entities.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -661,6 +680,15 @@ namespace QalamAkhar.Infrastructure.Persistence.Migrations
                     b.HasIndex("RoleId");
 
                     b.ToTable("UserRoles", (string)null);
+                });
+
+            modelBuilder.Entity("QalamAkhar.Domain.Entities.AdminPreference", b =>
+                {
+                    b.HasOne("QalamAkhar.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("QalamAkhar.Domain.Entities.AuditLog", b =>

@@ -25,7 +25,9 @@ import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { Dropdown, DropdownItem, DropdownSeparator } from '@/components/ui/dropdown'
 import { cn } from '@/lib/utils'
+import { loadAdminPreferences, saveAdminPreferences } from '@/lib/admin/preferences'
 import type { SortDirection } from '@/lib/admin/table-query'
+import { normalizeSearchQuery } from '@/lib/admin/text-normalize'
 
 export interface ColumnDef<T> {
   key: string
@@ -101,6 +103,9 @@ export interface DataTableProps<T> {
   // column visibility (controlled optional)
   columnVisibility?: Record<string, boolean>
   onColumnVisibilityChange?: (next: Record<string, boolean>) => void
+
+  // optional per-table preference persistence key (ADM-044)
+  preferenceKey?: string
 }
 
 function defaultVisibility(cols: ColumnDef<any>[]): Record<string, boolean> {
@@ -135,6 +140,7 @@ export function DataTable<T>({
   toolbarRight,
   columnVisibility,
   onColumnVisibilityChange,
+  preferenceKey,
 }: DataTableProps<T>) {
   // internal search input with debounce
   const [inputValue, setInputValue] = useState(searchValue ?? '')
@@ -146,7 +152,7 @@ export function DataTable<T>({
     if (!onSearchChange) return
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => {
-      onSearchChange(inputValue)
+      onSearchChange(normalizeSearchQuery(inputValue))
     }, searchDebounceMs)
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
@@ -170,6 +176,45 @@ export function DataTable<T>({
     setVis({ ...defaultVisibility(columns), ...vis })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columns.length])
+
+  // ADM-044: load persisted column visibility from server preferences.
+  useEffect(() => {
+    if (!preferenceKey) return
+    let cancelled = false
+    loadAdminPreferences()
+      .then((prefs) => {
+        if (cancelled) return
+        const key = `table:${preferenceKey}:columns`
+        const stored = prefs[key]
+        if (stored && typeof stored === 'object') {
+          setVis({ ...defaultVisibility(columns), ...(stored as Record<string, boolean>) })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferenceKey])
+
+  // ADM-044: persist column visibility changes (debounced).
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    if (!preferenceKey) return
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = setTimeout(() => {
+      loadAdminPreferences()
+        .then((prefs) => {
+          prefs[`table:${preferenceKey}:columns`] = vis
+          return saveAdminPreferences(prefs)
+        })
+        .catch(() => {})
+    }, 600)
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vis, preferenceKey])
 
   const visibleColumns = useMemo(() => columns.filter((c) => vis[c.key] !== false), [columns, vis])
 

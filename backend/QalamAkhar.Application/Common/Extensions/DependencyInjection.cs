@@ -19,6 +19,7 @@ public static class DependencyInjection
     {
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IAdminPreferenceService, AdminPreferenceService>();
         services.AddScoped<IAuditQueryService, AuditQueryService>();
         services.AddScoped<IMenuService, MenuService>();
 

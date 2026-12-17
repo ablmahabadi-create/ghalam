@@ -22,6 +22,7 @@ public interface IApplicationDbContext
     DbSet<ChapterRevision> ChapterRevisions { get; }
     DbSet<Suggestion> Suggestions { get; }
     DbSet<AuditLog> AuditLogs { get; }
+    DbSet<AdminPreference> AdminPreferences { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

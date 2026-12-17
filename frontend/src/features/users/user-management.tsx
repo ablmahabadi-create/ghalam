@@ -23,6 +23,7 @@ import { Select } from '@/components/ui/select'
 import { Badge, BadgeDot } from '@/components/ui/badge'
 import { Alert } from '@/components/ui/alert'
 import { Modal } from '@/components/ui/modal'
+import { SharedForm } from '@/components/admin/shared-form'
 import { Spinner } from '@/components/ui/spinner'
 import { Avatar } from '@/components/ui/avatar'
 import { Card, CardFooter, CardHeader, CardTable } from '@/components/ui/card'
@@ -439,12 +440,7 @@ function CreateUserModal({
   onCreated: () => Promise<void>
   onError: (message: string) => void
 }) {
-  const [username, setUsername] = useState('')
-  const [email, setEmail] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [password, setPassword] = useState('')
   const [roleIds, setRoleIds] = useState<Set<string>>(new Set())
-  const [isSubmitting, setIsSubmitting] = useState(false)
 
   function toggleRole(roleId: string): void {
     setRoleIds((previous) => {
@@ -455,86 +451,85 @@ function CreateUserModal({
     })
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault()
-    setIsSubmitting(true)
-    try {
-      await apiPost('/api/admin/users', {
-        username,
-        email,
-        password,
-        fullName,
-        roleIds: [...roleIds],
-      })
-      await onCreated()
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'ایجاد کاربر ناموفق بود')
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
-
   return (
     <Modal title="افزودن کاربر" onClose={onClose}>
-      <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">نام کاربری</label>
-            <Input dir="ltr" value={username} onChange={(e) => setUsername(e.target.value)} required />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium text-foreground">نام کامل</label>
-            <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-          </div>
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium text-foreground">ایمیل</label>
-          <Input dir="ltr" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium text-foreground">رمز عبور</label>
-          <Input
-            dir="ltr"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            placeholder="حداقل ۸ کاراکتر شامل حرف بزرگ، کوچک، رقم و نماد"
-          />
-        </div>
-        <div className="space-y-2">
-          <label className="text-sm font-medium text-foreground">نقش‌ها</label>
-          <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border p-2">
-            {roles.length === 0 ? (
-              <p className="py-2 text-center text-xs text-muted-foreground">نقشی یافت نشد</p>
-            ) : (
-              roles.map((role) => (
-                <label
-                  key={role.id}
-                  className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent"
-                >
-                  <span className="text-foreground">{role.name}</span>
-                  <input
-                    type="checkbox"
-                    checked={roleIds.has(role.id)}
-                    onChange={() => toggleRole(role.id)}
-                    className="accent-primary"
-                  />
-                </label>
-              ))
-            )}
-          </div>
-        </div>
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
-            انصراف
-          </Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting && <LoaderCircle className="size-4 animate-spin" />}
-            ایجاد کاربر
-          </Button>
-        </div>
-      </form>
+      <SharedForm
+        initialValues={{ username: '', email: '', fullName: '', password: '' }}
+        schema={{
+          username: { rules: [{ type: 'required' }, { type: 'minLength', value: 3 }] },
+          email: { rules: [{ type: 'required' }, { type: 'email' }] },
+          fullName: { rules: [{ type: 'required' }] },
+          password: { rules: [{ type: 'required' }, { type: 'minLength', value: 8 }] },
+        }}
+        submitLabel="ایجاد کاربر"
+        onSubmit={async (values) => {
+          await apiPost('/api/admin/users', {
+            username: values.username,
+            email: values.email,
+            password: values.password,
+            fullName: values.fullName,
+            roleIds: [...roleIds],
+          })
+          await onCreated()
+          onClose()
+        }}
+      >
+        {(ctx) => (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-foreground">نام کاربری</label>
+                <Input dir="ltr" value={String(ctx.values.username ?? '')} onChange={(e) => ctx.setValue('username', e.target.value)} />
+                {ctx.errors.username && <p className="text-xs text-destructive">{ctx.errors.username}</p>}
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium text-foreground">نام کامل</label>
+                <Input value={String(ctx.values.fullName ?? '')} onChange={(e) => ctx.setValue('fullName', e.target.value)} />
+                {ctx.errors.fullName && <p className="text-xs text-destructive">{ctx.errors.fullName}</p>}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">ایمیل</label>
+              <Input dir="ltr" type="email" value={String(ctx.values.email ?? '')} onChange={(e) => ctx.setValue('email', e.target.value)} />
+              {ctx.errors.email && <p className="text-xs text-destructive">{ctx.errors.email}</p>}
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium text-foreground">رمز عبور</label>
+              <Input
+                dir="ltr"
+                type="password"
+                value={String(ctx.values.password ?? '')}
+                onChange={(e) => ctx.setValue('password', e.target.value)}
+                placeholder="حداقل ۸ کاراکتر شامل حرف بزرگ، کوچک، رقم و نماد"
+              />
+              {ctx.errors.password && <p className="text-xs text-destructive">{ctx.errors.password}</p>}
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">نقش‌ها</label>
+              <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border p-2">
+                {roles.length === 0 ? (
+                  <p className="py-2 text-center text-xs text-muted-foreground">نقشی یافت نشد</p>
+                ) : (
+                  roles.map((role) => (
+                    <label
+                      key={role.id}
+                      className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent"
+                    >
+                      <span className="text-foreground">{role.name}</span>
+                      <input
+                        type="checkbox"
+                        checked={roleIds.has(role.id)}
+                        onChange={() => toggleRole(role.id)}
+                        className="accent-primary"
+                      />
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </SharedForm>
     </Modal>
   )
 }

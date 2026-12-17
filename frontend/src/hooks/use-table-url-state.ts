@@ -8,6 +8,7 @@ import {
   type TableQueryState,
   type TableQueryDefaults,
 } from '@/lib/admin/table-query'
+import { normalizeSearchQuery } from '@/lib/admin/text-normalize'
 
 export interface UseTableUrlStateResult {
   state: TableQueryState
@@ -36,7 +37,9 @@ export function useTableUrlState(defaults: TableQueryDefaults = {}): UseTableUrl
 
   const setPartial = useCallback(
     (partial: Partial<TableQueryState>) => {
-      const merged: TableQueryState = { ...state, ...partial }
+      const normalizedPartial =
+        partial.search !== undefined ? { ...partial, search: normalizeSearchQuery(partial.search) } : partial
+      const merged: TableQueryState = { ...state, ...normalizedPartial }
       // reset page to 1 when filters/search/pageSize/sort change
       if (
         partial.search !== undefined ||

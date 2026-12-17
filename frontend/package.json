@@ -12,6 +12,8 @@
     "test:editor-ui": "node --import tsx --test src/components/editor/versions-dialog.test.tsx src/components/editor/book-style-guide-dialog.test.tsx src/components/editor/suggestion-card.test.tsx src/lib/editor/chapter-view.test.ts",
     "test:admin-session": "node --import tsx --test src/lib/server/csrf.test.ts",
     "test:admin-table": "node --import tsx --test src/lib/admin/table-query.test.ts",
+    "test:admin-form": "node --import tsx --test src/lib/admin/form-validation.test.ts",
+    "test:admin-text": "node --import tsx --test src/lib/admin/text-normalize.test.ts src/lib/admin/jalali.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

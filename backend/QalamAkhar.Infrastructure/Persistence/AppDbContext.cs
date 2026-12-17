@@ -90,6 +90,8 @@ public class AppDbContext : DbContext, IApplicationDbContext
     /// <inheritdoc />
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
+    public DbSet<AdminPreference> AdminPreferences => Set<AdminPreference>();
+
     /// <inheritdoc />
     public void ResetChangeTracker() => ChangeTracker.Clear();
 

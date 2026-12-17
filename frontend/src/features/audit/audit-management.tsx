@@ -13,6 +13,7 @@ import { Alert } from '@/components/ui/alert'
 import { Spinner } from '@/components/ui/spinner'
 import { Card, CardHeader } from '@/components/ui/card'
 import { DataTable } from '@/components/admin/data-table'
+import { formatUtcToTehran } from '@/lib/admin/jalali'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import type { AuditLogEntry, PagedAuditResult } from './audit-types'
 
@@ -116,7 +117,7 @@ export function AuditManagement() {
         sortable: true,
         render: (e: AuditLogEntry) => (
           <span className="text-xs text-muted-foreground" dir="ltr">
-            {new Date(e.occurredAtUtc).toLocaleString('fa-IR', { timeZone: 'UTC' })}
+            {formatUtcToTehran(e.occurredAtUtc)}
           </span>
         ),
       },
@@ -325,6 +326,7 @@ export function AuditManagement() {
           )}
           expandedId={expandedId}
           onExpandedChange={setExpandedId}
+          preferenceKey="audit"
           filters={null}
         />
       </div>

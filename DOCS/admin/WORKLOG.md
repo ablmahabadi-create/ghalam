@@ -141,3 +141,27 @@
 - **تغییرات**: `frontend/src/lib/admin/table-query.ts`، `table-query.test.ts`، `frontend/src/hooks/use-table-url-state.ts`، `frontend/src/components/admin/data-table.tsx`، بازنویسی `frontend/src/features/audit/audit-management.tsx` برای استفاده از DataTable، اسکریپت `test:admin-table` در package.json.
 - **تست**: `npm run test:admin-table` 12/12 پاس؛ `tsc --noEmit` exit 0؛ `next build` OK.
 - **commit**: (pending)
+
+## 2026-12-17 — ADM-042
+
+- **شناسه**: ADM-042
+- **هدف**: فرم مشترک با اعتبارسنجی سرور/کلاینت، خطای فیلد، هشدار خروج، جلوگیری از دوباره‌ارسال، تأیید حساس، مدیریت خطای شبکه/409.
+- **تغییرات**: `form-validation.ts`، `shared-form.tsx`، بازنویسی `CreateUserModal` در user-management.
+- **تست**: `npm run test:admin-form` 11/11 پاس؛ tsc exit 0؛ next build OK.
+- **commit**: (pending)
+
+## 2026-12-17 — ADM-043
+
+- **شناسه**: ADM-043
+- **هدف**: نرمال‌ساز جست‌وجو (ی/ي، ک/ك، نیم‌فاصله، ارقام) فقط در کوئری؛ نمایش شمسی تهران از UTC.
+- **تغییرات**: `text-normalize.ts`، `jalali.ts`، ادغام در DataTable/useTableUrlState/audit.
+- **تست**: `npm run test:admin-text` 7/7 پاس؛ tsc exit 0؛ next build OK.
+- **commit**: (pending)
+
+## 2026-12-17 — ADM-044
+
+- **شناسه**: ADM-044
+- **هدف**: ترجیحات اختصاصی مدیر در جدول AdminPreferences با کلید کاربر؛ backend + migration + UI ماندگاری ستون‌ها.
+- **تغییرات**: موجودیت/پیکربندی/migration/service/controller/DI؛ frontend preferences helpers و ادغام در DataTable.
+- **تست**: dotnet test 158/158 پاس؛ migration OK؛ tsc exit 0؛ next build OK.
+- **commit**: (pending)
