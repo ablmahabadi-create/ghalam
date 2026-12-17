@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using QalamAkhar.Api.Authorization;
 using QalamAkhar.Application.Common.Models;
 using QalamAkhar.Application.Features.Books.DTOs;
+using QalamAkhar.Application.Features.Books.Processing;
 using QalamAkhar.Application.Features.Admin.Services;
 using QalamAkhar.Domain.Constants;
 using QalamAkhar.Domain.Enums;
@@ -14,10 +15,12 @@ namespace QalamAkhar.Api.Controllers;
 public sealed class AdminBooksController : ControllerBase
 {
     private readonly IAdminService _admin;
+    private readonly BookProcessingChannel _channel;
 
-    public AdminBooksController(IAdminService admin)
+    public AdminBooksController(IAdminService admin, BookProcessingChannel channel)
     {
         _admin = admin;
+        _channel = channel;
     }
 
     [HttpGet]
@@ -37,5 +40,14 @@ public sealed class AdminBooksController : ControllerBase
     {
         var result = await _admin.GetAdminBookAsync(id, cancellationToken);
         return Ok(ApiResponse<AdminBookDetailDto>.Ok(result));
+    }
+
+    [HttpPost("{id:guid}/retry-processing")]
+    [HasPermission(Permissions.BooksProcessingManage)]
+    public async Task<ActionResult<IApiResponse<object?>>> RetryProcessing(Guid id, CancellationToken cancellationToken = default)
+    {
+        await _admin.RetryBookProcessingAsync(id, cancellationToken);
+        _channel.Writer.TryWrite(id);
+        return Ok(ApiResponse<object?>.Ok(null, "تلاش مجدد پردازش ثبت شد."));
     }
 }

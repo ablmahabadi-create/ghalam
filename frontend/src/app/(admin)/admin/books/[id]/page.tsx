@@ -1,12 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, LoaderCircle } from 'lucide-react'
 import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { apiGet } from '@/lib/api/client'
+import { apiGet, apiPost } from '@/lib/api/client'
 import { Spinner } from '@/components/ui/spinner'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 
 interface ChapterSummary {
@@ -45,6 +46,7 @@ export default function AdminBookDetailPage() {
   const [book, setBook] = useState<BookDetail | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [isRetrying, setIsRetrying] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -89,6 +91,23 @@ export default function AdminBookDetailPage() {
               <div><span className="text-muted-foreground">نویسنده: </span>{book.author ?? '-'}</div>
               <div><span className="text-muted-foreground">مالک: </span>{book.ownerUsername ?? book.ownerUserId}</div>
               <div><span className="text-muted-foreground">وضعیت: </span><Badge variant="outline">{book.status}</Badge></div>
+              {book.status === 'Failed' && (
+                <Button variant="secondary" size="sm" disabled={isRetrying} onClick={async () => {
+                  setIsRetrying(true)
+                  try {
+                    await apiPost(`/api/admin/books/${id}/retry-processing`, {})
+                    const data = await apiGet<BookDetail>(`/api/admin/books/${id}`)
+                    setBook(data)
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'تلاش مجدد ناموفق بود')
+                  } finally {
+                    setIsRetrying(false)
+                  }
+                }}>
+                  {isRetrying && <LoaderCircle className="size-4 animate-spin" />}
+                  تلاش مجدد پردازش
+                </Button>
+              )}
               <div><span className="text-muted-foreground">پیشرفت: </span>{book.processedChunks}/{book.totalChunks}</div>
               <div><span className="text-muted-foreground">فایل اصلی: </span>{book.hasOriginalFile ? (book.originalFileName ?? 'موجود') : 'مفقود'}</div>
               <div><span className="text-muted-foreground">ایجاد: </span>{new Date(book.createdAtUtc).toLocaleString()}</div>
