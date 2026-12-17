@@ -15,6 +15,7 @@ export const ROUTES = {
   admin: '/admin',
   adminUsers: '/admin/users',
   adminRoles: '/admin/roles',
+  adminMenus: '/admin/menus',
   adminPermissions: '/admin/permissions',
   adminAccount: '/admin/account',
   adminAudit: '/admin/audit',

@@ -30,6 +30,21 @@ export interface AdminBookSummary {
   createdAtUtc: string
 }
 
+/** آیتم منو (هم‌راستا با MenuItemDto بک‌اند). */
+export interface AdminMenuItem {
+  id: string
+  title: string
+  path: string
+  icon: string | null
+  sortOrder: number
+  parentId: string | null
+  requiredPermission: string | null
+  area: 'Site' | 'Admin'
+  isActive: boolean
+  roleIds: string[]
+  children: AdminMenuItem[]
+}
+
 /** مجوز سامانه (هم‌راستا با PermissionDto بک‌اند). */
 export interface AdminPermission {
   id: string
