@@ -92,10 +92,16 @@
 | --- | --- | --- | --- |
 | POST | `/pdf` | `[Authorize]` فقط (بدون مجوز خاص) | موجود؛ ورودی HTML خام و محدودیت اندازه ندارد → ریسک (به ADM-070/071 متصل شود) |
 
+### AuditController — `[Route("api/admin/audit")]`
+
+- `GET /api/admin/audit` — `[HasPermission(Audit.View)]` — فیلتر operation/outcome/actorUsername/actorUserId/targetType/targetId/correlationId/fromUtc/toUtc + صفحه‌بندی سمت سرور (بیشینهٔ ۱۰۰).
+- `GET /api/admin/audit/export` — `[HasPermission(Audit.Export)]` — CSV محدود (بیشینهٔ ۱۰۰۰۰ ردیف) با محافظت فرمول و ثبت رویداد `Audit.Export`.
+- هیچ endpoint ویرایش/حذف برای AuditLogs وجود ندارد (حفاظت در برابر دستکاری).
+
 ### کنترلرهای غایب
 
 - `DocumentsController` حذف شده است؛ مسیرهای `/api/documents/*` در backend وجود ندارند.
-- هیچ endpoint تنظیمات سراسری/چاپ، AuditLog، آمار داشبورد، سلامت سرویس، گزارش CSV، منو/ترجیحات مدیر وجود ندارد → ADM-033/034، ADM-073، ADM-080..082، ADM-070.
+- هیچ endpoint تنظیمات سراسری/چاپ، آمار داشبورد، سلامت سرویس، گزارش CSV، منو/ترجیحات مدیر وجود ندارد → ADM-073، ADM-080..082، ADM-070.
 
 ## ۲. سرویس‌ها و DTOها
 
@@ -145,7 +151,7 @@
 | `/admin/account` | `admin/account/page.tsx` | موجود؛ شامل `AdminPrintDefaultsPanel` با localStorage (ADM-070/071) |
 | `/admin/menus` | — | **غایب** (ADM-052) |
 | `/admin/books*` | — | **غایب** (ADM-060..065) |
-| `/admin/audit` | — | **غایب** (ADM-034) |
+| `/admin/audit` | `admin/audit/page.tsx` → `features/audit/audit-management.tsx` | موجود؛ فیلتر/صفحه‌بندی سمت سرور و خروجی CSV (ADM-034) |
 | `/admin/settings` | — | **غایب** (ADM-070) |
 | `/admin/health` | — | **غایب** (ADM-073) |
 

@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using QalamAkhar.Application.Features.Admin.Services;
+using QalamAkhar.Application.Features.Audit.Services;
 using QalamAkhar.Application.Features.Auth.Services;
 using QalamAkhar.Application.Features.Auth.Validators;
 using QalamAkhar.Application.Features.Books.Services;
@@ -18,6 +19,7 @@ public static class DependencyInjection
     {
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IAuditQueryService, AuditQueryService>();
         services.AddScoped<IMenuService, MenuService>();
 
         services.AddScoped<IBookService, BookService>();

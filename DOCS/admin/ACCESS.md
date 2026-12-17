@@ -137,3 +137,12 @@
 - رد دسترسی (`ForbiddenAccessException` یا پاسخ ۴۰۳) و شکست اعتبارسنجی/تعارض/یافت‌نشدن با `Denied`/`Failed` ثبت می‌شوند و هرگز `Success` کاذب نمی‌سازند. ورود ناموفق و تغییر رمز نیز رویداد دارند.
 - داده حساس (رمز، هش رمز، توکن، متن کتاب، body خام) در `Reason`/`MetadataJson` نوشته نمی‌شود؛ فقط `name`، `isActive`، `roles`، `username`، `permissionCount` مجاز است.
 - خواندن/فیلتر/خروجی و صفحهٔ لاگ در ADM-034 اضافه می‌شود. جزئیات: `evidence/ADM-033.md`.
+
+## ۹. وضعیت اجرای ADM-034 (رابط خواندنی لاگ حسابرسی)
+
+- endpoint فقط خواندنی `GET /api/admin/audit` با مجوز `Audit.View`: فیلتر operation/outcome/actor/targetType/targetId/correlation/date range و صفحه‌بندی سمت سرور (بیشینهٔ ۱۰۰ در صفحه) و ترتیب پایدار `OccurredAtUtc DESC, Id`.
+- endpoint خروجی محدود `GET /api/admin/audit/export` با مجوز مستقل `Audit.Export`: CSV با بیشینهٔ ۱۰۰۰۰ ردیف، محافظت در برابر تفسیر فرمول (پیشوند `'` برای مقادیر خطرناک)، ثبت خودِ دریافت خروجی به‌عنوان رویداد `Audit.Export` با نتیجه `Success`.
+- هیچ endpoint ویرایش/حذف برای `AuditLogs` وجود ندارد (حفاظت در برابر دستکاری).
+- سیاست نگهداری: حداقل ۱۲ ماه نگهداری؛ پاک‌سازی فقط با تصمیم صریح مالک و تمرین backup/restore (ADM-015)؛ هیچ purge خودکار در این نسخه پیاده‌سازی نشده است.
+- صفحهٔ پنل: `/admin/audit` با فیلترها، صفحه‌بندی و دکمهٔ خروجی (فقط با مجوز `Audit.Export`).
+- جزئیات: `evidence/ADM-034.md`.

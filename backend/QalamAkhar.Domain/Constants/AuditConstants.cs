@@ -21,4 +21,5 @@ public static class AuditOperations
     public const string AccessDenied = "Access.Denied";
     public const string AuthLogin = "Auth.Login";
     public const string AuthPasswordChange = "Auth.PasswordChange";
+    public const string AuditExport = "Audit.Export";
 }

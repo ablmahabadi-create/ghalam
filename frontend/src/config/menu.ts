@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   CircleUser,
+  FileText,
   KeyRound,
   LayoutDashboard,
   ShieldUser,
@@ -45,6 +46,12 @@ export const ADMIN_SIDEBAR: MenuConfig = [
         icon: KeyRound,
         path: '/admin/permissions',
         requiredPermission: 'Roles.Manage',
+      },
+      {
+        title: 'لاگ‌های حسابرسی',
+        icon: FileText,
+        path: '/admin/audit',
+        requiredPermission: 'Audit.View',
       },
     ],
   },

@@ -117,3 +117,11 @@
 - تست‌ها: ۳ AuditLogServiceTests، ۴ تست جدید AdminServiceTests، ۲ تست جدید AuthServiceTests، ۲ AuditLogIntegrationTests و تست fail-closed واقعی PostgreSQL؛ کل بک‌اند 155/155 pass.
 - مستندات: evidence/ADM-033.md، ACCESS.md بخش ۸، TASKS.csv (ADM-033 VERIFIED)، PROGRESS.md بازتولید شد.
 - گام بعد: ADM-034 (endpoint فقط‌خواندنی لاگ، فیلتر/صفحه‌بندی/خروجی محدود و صفحه مدیریت لاگ).
+
+## 2026-12-17 — ADM-034
+
+- **شناسه**: ADM-034
+- **هدف**: رابط فقط خواندنی لاگ حسابرسی با فیلتر/صفحه‌بندی سمت سرور، خروجی CSV محدود با مجوز مستقل و ثبت خود دریافت.
+- **تغییرات**: AuditController (GET /api/admin/audit، GET /api/admin/audit/export)، AuditQueryService، DTOs، ثبت IAuditQueryService، صفحهٔ /admin/audit، آیتم منو، تست‌های یکپارچه.
+- **تست**: dotnet build 0/0؛ dotnet test 158/158؛ tsc exit 0؛ next build OK.
+- **commit**: (pending)

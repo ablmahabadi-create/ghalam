@@ -17,6 +17,7 @@ export const ROUTES = {
   adminRoles: '/admin/roles',
   adminPermissions: '/admin/permissions',
   adminAccount: '/admin/account',
+  adminAudit: '/admin/audit',
 } as const
 
 /** کلیدهای مجوز سامانه (هم‌راستا با بک‌اند). */
@@ -26,4 +27,6 @@ export const PERMISSIONS = {
   usersManage: 'Users.Manage',
   rolesManage: 'Roles.Manage',
   menusManage: 'Menus.Manage',
+  auditView: 'Audit.View',
+  auditExport: 'Audit.Export',
 } as const
