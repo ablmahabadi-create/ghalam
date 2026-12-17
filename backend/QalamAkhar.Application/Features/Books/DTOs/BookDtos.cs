@@ -64,6 +64,13 @@ public sealed record AdminBookDetailDto(
     bool HasOriginalFile,
     IReadOnlyList<AdminBookChapterSummaryDto> Chapters);
 
+/// <summary>مسئلهٔ سلامت کتاب برای گزارش فقط‌خواندنی.</summary>
+public sealed record AdminBookHealthIssueDto(
+    Guid BookId,
+    string Title,
+    string IssueType,
+    string Message);
+
 /// <summary>وضعیت پردازش کتاب با درصد پیشرفت.</summary>
 public sealed record BookStatusDto(
     Guid Id,

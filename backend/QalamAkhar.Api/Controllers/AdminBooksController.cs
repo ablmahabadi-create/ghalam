@@ -35,6 +35,14 @@ public sealed class AdminBooksController : ControllerBase
         return Ok(ApiResponse<IReadOnlyList<AdminBookListItemDto>>.Ok(result));
     }
 
+    [HttpGet("health")]
+    [HasPermission(Permissions.BooksHealthView)]
+    public async Task<ActionResult<IApiResponse<IReadOnlyList<AdminBookHealthIssueDto>>>> Health(CancellationToken cancellationToken = default)
+    {
+        var result = await _admin.GetBooksHealthAsync(cancellationToken);
+        return Ok(ApiResponse<IReadOnlyList<AdminBookHealthIssueDto>>.Ok(result));
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<IApiResponse<AdminBookDetailDto>>> Get(Guid id, CancellationToken cancellationToken = default)
     {

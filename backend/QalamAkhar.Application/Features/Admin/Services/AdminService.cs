@@ -5,6 +5,7 @@ using QalamAkhar.Application.Common.Extensions;
 using QalamAkhar.Application.Common.Interfaces;
 using QalamAkhar.Application.Features.Admin.DTOs;
 using QalamAkhar.Application.Features.Books.DTOs;
+using QalamAkhar.Application.Features.Books.Processing;
 using QalamAkhar.Application.Features.Admin.Services;
 using QalamAkhar.Application.Features.Auth.DTOs;
 using QalamAkhar.Application.Features.Menus.Services;
@@ -33,6 +34,7 @@ public sealed class AdminService : IAdminService
     private readonly IValidator<ReplaceUserRolesRequest> _replaceUserRolesValidator;
     private readonly ICurrentUserService? _currentUser;
     private readonly IAuditLogService? _auditLog;
+    private readonly IBookFileStorage? _bookFileStorage;
 
 
     public AdminService(
@@ -46,7 +48,8 @@ public sealed class AdminService : IAdminService
         IValidator<UpdateUserRequest> updateUserValidator,
         IValidator<ReplaceUserRolesRequest> replaceUserRolesValidator,
         ICurrentUserService? currentUser = null,
-        IAuditLogService? auditLog = null)
+        IAuditLogService? auditLog = null,
+        IBookFileStorage? bookFileStorage = null)
     {
         _db = db;
         _passwordHasher = passwordHasher;
@@ -59,6 +62,7 @@ public sealed class AdminService : IAdminService
         _replaceUserRolesValidator = replaceUserRolesValidator;
         _currentUser = currentUser;
         _auditLog = auditLog;
+        _bookFileStorage = bookFileStorage;
     }
 
     /// <inheritdoc />
@@ -579,6 +583,69 @@ public sealed class AdminService : IAdminService
             book.DeletedAt = null;
             await _db.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<AdminBookHealthIssueDto>> GetBooksHealthAsync(CancellationToken cancellationToken = default)
+    {
+        var books = await _db.Books
+            .AsNoTracking()
+            .Include(b => b.Chapters)
+                .ThenInclude(c => c.Revisions)
+            .ToListAsync(cancellationToken);
+
+        var threshold = _dateTime.UtcNow.AddHours(-1);
+        var issues = new List<AdminBookHealthIssueDto>();
+
+        foreach (var book in books)
+        {
+            // فایل مفقود
+            var fileMissing = string.IsNullOrWhiteSpace(book.OriginalFileKey);
+            if (!fileMissing && _bookFileStorage is not null)
+            {
+                try
+                {
+                    using var stream = _bookFileStorage.Open(book.OriginalFileKey!);
+                    _ = stream;
+                }
+                catch
+                {
+                    fileMissing = true;
+                }
+            }
+            if (fileMissing)
+            {
+                issues.Add(new AdminBookHealthIssueDto(book.Id, book.Title, "MissingFile", "فایل اصلی کتاب مفقود یا نامعتبر است."));
+            }
+
+            // شمارندهٔ ناسازگار
+            var readyChapters = book.Chapters.Count(c => c.ProcessingStatus == ChapterProcessingStatus.Ready);
+            if (book.TotalChunks != book.Chapters.Count || book.ProcessedChunks != readyChapters)
+            {
+                issues.Add(new AdminBookHealthIssueDto(book.Id, book.Title, "CounterMismatch", $"TotalChunks={book.TotalChunks}, Chapters={book.Chapters.Count}, ProcessedChunks={book.ProcessedChunks}, Ready={readyChapters}."));
+            }
+
+            // فصل بی‌نسخه (در صورت نقض قاعده: فصل بررسی‌شده بدون نسخهٔ ذخیره‌شده)
+            foreach (var chapter in book.Chapters)
+            {
+                if (chapter.IsReviewed && (chapter.Revisions is null || chapter.Revisions.Count == 0))
+                {
+                    issues.Add(new AdminBookHealthIssueDto(book.Id, book.Title, "ChapterWithoutRevision", $"فصل «{chapter.Title}» بررسی‌شده ولی نسخهٔ ذخیره‌شده ندارد."));
+                }
+            }
+
+            // پردازش متوقف طبق آستانه (1 ساعت)
+            if ((book.Status == BookStatus.Uploaded || book.Status == BookStatus.Processing) && book.CreatedAt < threshold)
+            {
+                issues.Add(new AdminBookHealthIssueDto(book.Id, book.Title, "StalledProcessing", "پردازش کتاب متوقف یا نیمه‌کاره مانده است."));
+            }
+            if (book.Status == BookStatus.Failed)
+            {
+                issues.Add(new AdminBookHealthIssueDto(book.Id, book.Title, "ProcessingFailed", book.ErrorMessage ?? "پردازش کتاب شکست خورده است."));
+            }
+        }
+
+        return issues;
     }
 
     /// <inheritdoc />

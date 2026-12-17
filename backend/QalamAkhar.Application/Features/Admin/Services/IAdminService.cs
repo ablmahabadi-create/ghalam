@@ -55,6 +55,8 @@ public interface IAdminService
     Task TrashBookAsync(Guid bookId, CancellationToken cancellationToken = default);
     Task RestoreBookAsync(Guid bookId, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<QalamAkhar.Application.Features.Books.DTOs.AdminBookHealthIssueDto>> GetBooksHealthAsync(CancellationToken cancellationToken = default);
+
     /// <summary>ایجاد کاربر جدید با نقش‌های اختیاری.</summary>
     Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);
 
